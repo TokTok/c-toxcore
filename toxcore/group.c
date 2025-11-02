@@ -126,6 +126,7 @@ typedef struct Group_c {
     Groupchat_Connection connections[MAX_GROUP_CONNECTIONS];
 
     uint8_t real_pk[CRYPTO_PUBLIC_KEY_SIZE];
+    /** Peers must be unique. Always use `add_to_closest` to add one. */
     Groupchat_Closest closest_peers[DESIRED_CLOSEST];
     uint8_t changed;
 
@@ -439,81 +440,6 @@ typedef enum Groupchat_Closest_Change {
     GROUPCHAT_CLOSEST_CHANGE_REMOVED,
 } Groupchat_Closest_Change;
 
-static bool add_to_closest(Group_c *_Nonnull g, const uint8_t *_Nonnull real_pk, const uint8_t *_Nonnull temp_pk)
-{
-    if (pk_equal(g->real_pk, real_pk)) {
-        return false;
-    }
-
-    unsigned int index = DESIRED_CLOSEST;
-
-    for (unsigned int i = 0; i < DESIRED_CLOSEST; ++i) {
-        if (g->closest_peers[i].active && pk_equal(real_pk, g->closest_peers[i].real_pk)) {
-            return true;
-        }
-    }
-
-    for (unsigned int i = 0; i < DESIRED_CLOSEST; ++i) {
-        if (!g->closest_peers[i].active) {
-            index = i;
-            break;
-        }
-    }
-
-    if (index == DESIRED_CLOSEST) {
-        uint64_t comp_val = calculate_comp_value(g->real_pk, real_pk);
-        uint64_t comp_d = 0;
-
-        for (unsigned int i = 0; i < (DESIRED_CLOSEST / 2); ++i) {
-            const uint64_t comp = calculate_comp_value(g->real_pk, g->closest_peers[i].real_pk);
-
-            if (comp > comp_val && comp > comp_d) {
-                index = i;
-                comp_d = comp;
-            }
-        }
-
-        comp_val = calculate_comp_value(real_pk, g->real_pk);
-
-        for (unsigned int i = DESIRED_CLOSEST / 2; i < DESIRED_CLOSEST; ++i) {
-            const uint64_t comp = calculate_comp_value(g->closest_peers[i].real_pk, g->real_pk);
-
-            if (comp > comp_val && comp > comp_d) {
-                index = i;
-                comp_d = comp;
-            }
-        }
-    }
-
-    if (index == DESIRED_CLOSEST) {
-        return false;
-    }
-
-    uint8_t old_real_pk[CRYPTO_PUBLIC_KEY_SIZE];
-    uint8_t old_temp_pk[CRYPTO_PUBLIC_KEY_SIZE];
-    bool old = false;
-
-    if (g->closest_peers[index].active) {
-        memcpy(old_real_pk, g->closest_peers[index].real_pk, CRYPTO_PUBLIC_KEY_SIZE);
-        memcpy(old_temp_pk, g->closest_peers[index].temp_pk, CRYPTO_PUBLIC_KEY_SIZE);
-        old = true;
-    }
-
-    g->closest_peers[index].active = true;
-    memcpy(g->closest_peers[index].real_pk, real_pk, CRYPTO_PUBLIC_KEY_SIZE);
-    memcpy(g->closest_peers[index].temp_pk, temp_pk, CRYPTO_PUBLIC_KEY_SIZE);
-
-    if (old) {
-        add_to_closest(g, old_real_pk, old_temp_pk);
-    }
-
-    if (g->changed == GROUPCHAT_CLOSEST_CHANGE_NONE) {
-        g->changed = GROUPCHAT_CLOSEST_CHANGE_ADDED;
-    }
-
-    return true;
-}
-
 static bool pk_in_closest_peers(const Group_c *_Nonnull g, const uint8_t *_Nonnull real_pk)
 {
     for (unsigned int i = 0; i < DESIRED_CLOSEST; ++i) {
@@ -527,6 +453,71 @@ static bool pk_in_closest_peers(const Group_c *_Nonnull g, const uint8_t *_Nonnu
     }
 
     return false;
+}
+
+/** @brief Get the distance to a peer in the direction of a slot.
+ *
+ * The first half of the slots is for peers with smaller keys. The second half is for larger ones.
+ */
+static uint64_t closest_distance(const Group_c *_Nonnull g, unsigned int slot, const uint8_t *_Nonnull real_pk)
+{
+    return slot < DESIRED_CLOSEST / 2
+           ? calculate_comp_value(g->real_pk, real_pk)
+           : calculate_comp_value(real_pk, g->real_pk);
+}
+
+/** @brief Find a slot for a peer.
+ *
+ * @return a free slot, or the one with the furthest peer that is further away than this one.
+ * @retval DESIRED_CLOSEST if all others are closer.
+ */
+static unsigned int closest_slot(const Group_c *_Nonnull g, const uint8_t *_Nonnull real_pk)
+{
+    unsigned int slot = DESIRED_CLOSEST;
+    uint64_t max_distance = 0;
+
+    for (unsigned int i = 0; i < DESIRED_CLOSEST; ++i) {
+        if (!g->closest_peers[i].active) {
+            return i;
+        }
+
+        const uint64_t distance = closest_distance(g, i, g->closest_peers[i].real_pk);
+
+        if (distance > max_distance && distance > closest_distance(g, i, real_pk)) {
+            slot = i;
+            max_distance = distance;
+        }
+    }
+
+    return slot;
+}
+
+static void add_to_closest(Group_c *_Nonnull g, const uint8_t *_Nonnull real_pk, const uint8_t *_Nonnull temp_pk)
+{
+    if (pk_equal(g->real_pk, real_pk) || pk_in_closest_peers(g, real_pk)) {
+        return;
+    }
+
+    Groupchat_Closest peer = {true};
+    memcpy(peer.real_pk, real_pk, CRYPTO_PUBLIC_KEY_SIZE);
+    memcpy(peer.temp_pk, temp_pk, CRYPTO_PUBLIC_KEY_SIZE);
+
+    // If we replace another peer, it may still fit into a slot for the other direction.
+    while (peer.active) {
+        const unsigned int slot = closest_slot(g, peer.real_pk);
+
+        if (slot == DESIRED_CLOSEST) {
+            return;
+        }
+
+        const Groupchat_Closest old = g->closest_peers[slot];
+        g->closest_peers[slot] = peer;
+        peer = old;
+
+        if (g->changed == GROUPCHAT_CLOSEST_CHANGE_NONE) {
+            g->changed = GROUPCHAT_CLOSEST_CHANGE_ADDED;
+        }
+    }
 }
 
 static void remove_connection_reason(Group_Chats *_Nonnull g_c, Group_c *_Nonnull g, uint16_t i, uint8_t reason);
