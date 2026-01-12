@@ -53,3 +53,22 @@ endif()
 
 # For tox-bootstrapd.
 pkg_search_module(LIBCONFIG   libconfig IMPORTED_TARGET)
+
+# For netprof.
+if(BUILD_NETPROF)
+  pkg_search_module(FTXUI ftxui>=7 IMPORTED_TARGET)
+  if(NOT FTXUI_FOUND)
+    find_package(ftxui 7 QUIET)
+    if(TARGET ftxui::screen AND TARGET ftxui::dom AND TARGET ftxui::component)
+      set(FTXUI_FOUND TRUE)
+    endif()
+  endif()
+
+  pkg_search_module(NLOHMANN_JSON nlohmann_json IMPORTED_TARGET)
+  if(NOT NLOHMANN_JSON_FOUND)
+    find_package(nlohmann_json QUIET)
+    if(TARGET nlohmann_json::nlohmann_json)
+      set(NLOHMANN_JSON_FOUND TRUE)
+    endif()
+  endif()
+endif()
