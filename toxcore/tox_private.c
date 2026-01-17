@@ -47,6 +47,8 @@ Tox_System tox_default_system(void)
         os_network(),
         os_memory(),
         os_secure_memory(),
+        nullptr,  // ev_new_callback
+        nullptr,  // ev_new_user_data
     };
     return sys;
 }
