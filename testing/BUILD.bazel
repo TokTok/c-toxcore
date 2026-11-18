@@ -19,7 +19,6 @@ sh_test(
         "-Wno-callgraph",
         "-Wno-enum-from-int",
         "-Wno-nullability",
-        "-Wno-type-check",
         "+RTS",
         "-N4",
         "-RTS",
