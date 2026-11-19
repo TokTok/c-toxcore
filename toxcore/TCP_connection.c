@@ -65,6 +65,17 @@ struct TCP_Connections {
 static const TCP_Connection_to empty_tcp_connection_to = {0};
 static const TCP_con empty_tcp_con = {0};
 
+static TCP_Connections_Number tcp_connections_number_from_int(uint32_t value)
+{
+    const TCP_Connections_Number number = {(force TCP_Connections_Number_Value)value};
+    return number;
+}
+
+static uint32_t tcp_connections_number_to_int(TCP_Connections_Number number)
+{
+    return (force uint32_t)number.value;
+}
+
 const uint8_t *tcp_connections_public_key(const TCP_Connections *tcp_c)
 {
     return tcp_c->self_public_key;
@@ -383,15 +394,15 @@ int send_packet_tcp_connection(const TCP_Connections *tcp_c, int connections_num
     return sent_any ? 0 : -1;
 }
 
-/** @brief Return a TCP connection number for use in send_tcp_onion_request.
+/** @brief Put a TCP connection number for use in send_tcp_onion_request in `number`.
  *
  * TODO(irungentoo): This number is just the index of an array that the elements
  * can change without warning.
  *
- * return TCP connection number on success.
- * return -1 on failure.
+ * return true on success.
+ * return false on failure.
  */
-int get_random_tcp_onion_conn_number(const TCP_Connections *tcp_c)
+bool get_random_tcp_onion_conn_number(const TCP_Connections *tcp_c, TCP_Connections_Number *number)
 {
     const uint32_t r = random_u32(tcp_c->rng);
 
@@ -399,11 +410,12 @@ int get_random_tcp_onion_conn_number(const TCP_Connections *tcp_c)
         const uint32_t index = (i + r) % tcp_c->tcp_connections_length;
 
         if (tcp_c->tcp_connections[index].onion && tcp_c->tcp_connections[index].status == TCP_CONN_CONNECTED) {
-            return index;
+            *number = tcp_connections_number_from_int(index);
+            return true;
         }
     }
 
-    return -1;
+    return false;
 }
 
 /** @brief Return TCP connection number of active TCP connection with ip_port.
@@ -436,14 +448,16 @@ static int get_conn_number_by_ip_port(const TCP_Connections *_Nonnull tcp_c, con
  */
 bool tcp_get_random_conn_ip_port(const TCP_Connections *tcp_c, IP_Port *ip_port)
 {
-    const int index = get_random_tcp_onion_conn_number(tcp_c);
+    TCP_Connections_Number number;
 
-    if (index == -1) {
+    if (!get_random_tcp_onion_conn_number(tcp_c, &number)) {
         return false;
     }
 
+    const uint32_t index = tcp_connections_number_to_int(number);
+
     if (tcp_c->tcp_connections[index].connection == nullptr) {
-        LOGGER_ERROR(tcp_c->logger, "TCP connection is null for connection index %d", index);
+        LOGGER_ERROR(tcp_c->logger, "TCP connection is null for connection index %u", index);
         return false;
     }
     *ip_port = tcp_con_ip_port(tcp_c->tcp_connections[index].connection);
@@ -455,19 +469,21 @@ bool tcp_get_random_conn_ip_port(const TCP_Connections *tcp_c, IP_Port *ip_port)
  * return 0 on success.
  * return -1 on failure.
  */
-int tcp_send_onion_request(TCP_Connections *tcp_c, uint32_t tcp_connections_number, const uint8_t *data,
+int tcp_send_onion_request(TCP_Connections *tcp_c, TCP_Connections_Number tcp_connections_number, const uint8_t *data,
                            uint16_t length)
 {
-    if (tcp_connections_number >= tcp_c->tcp_connections_length) {
+    const uint32_t index = tcp_connections_number_to_int(tcp_connections_number);
+
+    if (index >= tcp_c->tcp_connections_length) {
         return -1;
     }
 
-    if (tcp_c->tcp_connections[tcp_connections_number].status == TCP_CONN_CONNECTED) {
-        if (tcp_c->tcp_connections[tcp_connections_number].connection == nullptr) {
-            LOGGER_ERROR(tcp_c->logger, "TCP connection is null for connection number %u", tcp_connections_number);
+    if (tcp_c->tcp_connections[index].status == TCP_CONN_CONNECTED) {
+        if (tcp_c->tcp_connections[index].connection == nullptr) {
+            LOGGER_ERROR(tcp_c->logger, "TCP connection is null for connection number %u", index);
             return -1;
         }
-        const int ret = send_onion_request(tcp_c->logger, tcp_c->tcp_connections[tcp_connections_number].connection, data,
+        const int ret = send_onion_request(tcp_c->logger, tcp_c->tcp_connections[index].connection, data,
                                            length);
 
         if (ret == 1) {
@@ -521,10 +537,10 @@ int tcp_send_forward_request(const Logger *logger, TCP_Connections *tcp_c, const
  * return 0 on success.
  * return -1 on failure.
  */
-int tcp_send_oob_packet(const TCP_Connections *tcp_c, unsigned int tcp_connections_number,
+int tcp_send_oob_packet(const TCP_Connections *tcp_c, TCP_Connections_Number tcp_connections_number,
                         const uint8_t *public_key, const uint8_t *packet, uint16_t length)
 {
-    TCP_con *tcp_con = get_tcp_connection(tcp_c, tcp_connections_number);
+    TCP_con *tcp_con = get_tcp_connection(tcp_c, tcp_connections_number_to_int(tcp_connections_number));
 
     if (tcp_con == nullptr) {
         return -1;
@@ -563,7 +579,7 @@ int tcp_send_oob_packet_using_relay(const TCP_Connections *tcp_c, const uint8_t 
         return -1;
     }
 
-    return tcp_send_oob_packet(tcp_c, tcp_con_number, public_key, packet, length);
+    return tcp_send_oob_packet(tcp_c, tcp_connections_number_from_int(tcp_con_number), public_key, packet, length);
 }
 
 /** @brief Set the callback for TCP data packets. */
@@ -596,27 +612,12 @@ void set_forwarding_packet_tcp_connection_callback(TCP_Connections *tcp_c,
     tcp_c->tcp_forwarded_response_callback_object = object;
 }
 
-/** @brief Encode tcp_connections_number as a custom ip_port.
- *
- * return ip_port.
- */
-IP_Port tcp_connections_number_to_ip_port(unsigned int tcp_connections_number)
+Destination tcp_connections_number_to_destination(TCP_Connections_Number tcp_connections_number)
 {
-    IP_Port ip_port = {{{0}}};
-    ip_port.ip.family = net_family_tcp_server();
-    ip_port.ip.ip.v6.uint32[0] = tcp_connections_number;
-    return ip_port;
-}
-
-/** @brief Decode ip_port created by tcp_connections_number_to_ip_port to tcp_connections_number.
- *
- * return true on success.
- * return false if ip_port is invalid.
- */
-bool ip_port_to_tcp_connections_number(const IP_Port *ip_port, unsigned int *tcp_connections_number)
-{
-    *tcp_connections_number = ip_port->ip.ip.v6.uint32[0];
-    return net_family_is_tcp_server(ip_port->ip.family);
+    Destination dest;
+    dest.type = DESTINATION_TYPE_TCP_SERVER;
+    dest.value.tcp_server = tcp_connections_number;
+    return dest;
 }
 
 /** @brief Find the TCP connection with public_key.
@@ -914,9 +915,10 @@ static int set_tcp_connection_status(TCP_Connection_to *_Nonnull con_to, unsigne
  * return 0 on success.
  * return -1 on failure.
  */
-int kill_tcp_relay_connection(TCP_Connections *tcp_c, int tcp_connections_number)
+int kill_tcp_relay_connection(TCP_Connections *tcp_c, TCP_Connections_Number tcp_connections_number)
 {
-    TCP_con *tcp_con = get_tcp_connection(tcp_c, tcp_connections_number);
+    const uint32_t index = tcp_connections_number_to_int(tcp_connections_number);
+    TCP_con *tcp_con = get_tcp_connection(tcp_c, index);
 
     if (tcp_con == nullptr) {
         return -1;
@@ -926,7 +928,7 @@ int kill_tcp_relay_connection(TCP_Connections *tcp_c, int tcp_connections_number
         TCP_Connection_to *con_to = get_connection(tcp_c, i);
 
         if (con_to != nullptr) {
-            rm_tcp_connection_from_conn(con_to, tcp_connections_number);
+            rm_tcp_connection_from_conn(con_to, index);
         }
     }
 
@@ -936,7 +938,7 @@ int kill_tcp_relay_connection(TCP_Connections *tcp_c, int tcp_connections_number
 
     kill_tcp_connection(tcp_con->connection);
 
-    return wipe_tcp_connection(tcp_c, tcp_connections_number);
+    return wipe_tcp_connection(tcp_c, index);
 }
 
 static int reconnect_tcp_relay_connection(TCP_Connections *_Nonnull tcp_c, int tcp_connections_number)
@@ -963,7 +965,7 @@ static int reconnect_tcp_relay_connection(TCP_Connections *_Nonnull tcp_c, int t
                           tcp_c->net_profile);
 
     if (tcp_con->connection == nullptr) {
-        kill_tcp_relay_connection(tcp_c, tcp_connections_number);
+        kill_tcp_relay_connection(tcp_c, tcp_connections_number_from_int(tcp_connections_number));
         return -1;
     }
 
@@ -1054,7 +1056,7 @@ static int unsleep_tcp_relay_connection(TCP_Connections *_Nonnull tcp_c, int tcp
                               tcp_con->relay_pk, tcp_c->self_public_key, tcp_c->self_secret_key, &tcp_c->proxy_info, tcp_c->net_profile);
 
     if (tcp_con->connection == nullptr) {
-        kill_tcp_relay_connection(tcp_c, tcp_connections_number);
+        kill_tcp_relay_connection(tcp_c, tcp_connections_number_from_int(tcp_connections_number));
         return -1;
     }
 
@@ -1227,7 +1229,7 @@ static int tcp_conn_oob_callback(void *_Nonnull object, const uint8_t *_Nonnull 
     }
 
     if (tcp_c->tcp_oob_callback != nullptr) {
-        tcp_c->tcp_oob_callback(tcp_c->tcp_oob_callback_object, public_key, tcp_connections_number, data, length, userdata);
+        tcp_c->tcp_oob_callback(tcp_c->tcp_oob_callback_object, public_key, tcp_connections_number_from_int(tcp_connections_number), data, length, userdata);
     }
 
     return 0;
@@ -1322,15 +1324,9 @@ static int tcp_relay_on_online(TCP_Connections *_Nonnull tcp_c, int tcp_connecti
 
 static int add_tcp_relay_instance(TCP_Connections *_Nonnull tcp_c, const IP_Port *_Nonnull ip_port, const uint8_t *_Nonnull relay_pk)
 {
-    IP_Port ipp_copy = *ip_port;
+    const IP_Port ipp_copy = *ip_port;
 
-    if (net_family_is_tcp_ipv4(ipp_copy.ip.family)) {
-        ipp_copy.ip.family = net_family_ipv4();
-    } else if (net_family_is_tcp_ipv6(ipp_copy.ip.family)) {
-        ipp_copy.ip.family = net_family_ipv6();
-    }
-
-    if (!net_family_is_ipv4(ipp_copy.ip.family) && !net_family_is_ipv6(ipp_copy.ip.family)) {
+    if (ipp_copy.ip.type != IP_TYPE_V4 && ipp_copy.ip.type != IP_TYPE_V6) {
         return -1;
     }
 
@@ -1383,7 +1379,7 @@ int add_tcp_relay_global(TCP_Connections *tcp_c, const IP_Port *ip_port, const u
  * return -1 on failure.
  */
 int add_tcp_number_relay_connection(const TCP_Connections *tcp_c, int connections_number,
-                                    unsigned int tcp_connections_number)
+                                    TCP_Connections_Number tcp_connections_number)
 {
     TCP_Connection_to *con_to = get_connection(tcp_c, connections_number);
 
@@ -1391,7 +1387,8 @@ int add_tcp_number_relay_connection(const TCP_Connections *tcp_c, int connection
         return -1;
     }
 
-    TCP_con *tcp_con = get_tcp_connection(tcp_c, tcp_connections_number);
+    const uint32_t index = tcp_connections_number_to_int(tcp_connections_number);
+    TCP_con *tcp_con = get_tcp_connection(tcp_c, index);
 
     if (tcp_con == nullptr) {
         return -1;
@@ -1401,12 +1398,12 @@ int add_tcp_number_relay_connection(const TCP_Connections *tcp_c, int connection
         tcp_con->unsleep = true;
     }
 
-    if (add_tcp_connection_to_conn(con_to, tcp_connections_number) == -1) {
+    if (add_tcp_connection_to_conn(con_to, index) == -1) {
         return -1;
     }
 
     if (tcp_con->status == TCP_CONN_CONNECTED) {
-        if (send_tcp_relay_routing_request(tcp_c, tcp_connections_number, con_to->public_key) == 0) {
+        if (send_tcp_relay_routing_request(tcp_c, index, con_to->public_key) == 0) {
             tcp_con->connected_time = mono_time_get(tcp_c->mono_time);
         }
     }
@@ -1433,7 +1430,7 @@ int add_tcp_relay_connection(TCP_Connections *tcp_c, int connections_number, con
     int tcp_connections_number = find_tcp_connection_relay(tcp_c, relay_pk);
 
     if (tcp_connections_number != -1) {
-        return add_tcp_number_relay_connection(tcp_c, connections_number, tcp_connections_number);
+        return add_tcp_number_relay_connection(tcp_c, connections_number, tcp_connections_number_from_int(tcp_connections_number));
     }
 
     if (online_tcp_connection_from_conn(con_to) >= RECOMMENDED_FRIEND_TCP_CONNECTIONS) {
@@ -1493,21 +1490,14 @@ static bool copy_tcp_relay_conn(const TCP_Connections *_Nonnull tcp_c, Node_form
     }
     memcpy(tcp_relay->public_key, tcp_con_public_key(tcp_con->connection), CRYPTO_PUBLIC_KEY_SIZE);
     tcp_relay->ip_port = tcp_con_ip_port(tcp_con->connection);
-
-    Family *const family = &tcp_relay->ip_port.ip.family;
-
-    if (net_family_is_ipv4(*family)) {
-        *family = net_family_tcp_ipv4();
-    } else if (net_family_is_ipv6(*family)) {
-        *family = net_family_tcp_ipv6();
-    }
+    tcp_relay->transport = TRANSPORT_TCP;
 
     return true;
 }
 
 /** @brief Copy a maximum of max_num TCP relays we are connected to to tcp_relays.
  *
- * NOTE that the family of the copied ip ports will be set to TCP_INET or TCP_INET6.
+ * NOTE that the copied relays have `TRANSPORT_TCP` as their transport.
  *
  * return number of relays copied to tcp_relays on success.
  * return 0 on failure.
@@ -1683,7 +1673,7 @@ static void do_tcp_conns(const Logger *_Nonnull logger, TCP_Connections *_Nonnul
                 if (tcp_con->status == TCP_CONN_CONNECTED) {
                     reconnect_tcp_relay_connection(tcp_c, i);
                 } else {
-                    kill_tcp_relay_connection(tcp_c, i);
+                    kill_tcp_relay_connection(tcp_c, tcp_connections_number_from_int(i));
                 }
 
                 continue;
@@ -1743,7 +1733,7 @@ static void kill_nonused_tcp(TCP_Connections *_Nullable tcp_c)
             }
 
             if (mono_time_is_timeout(tcp_c->mono_time, tcp_con->connected_time, TCP_CONNECTION_ANNOUNCE_TIMEOUT)) {
-                kill_tcp_relay_connection(tcp_c, i);
+                kill_tcp_relay_connection(tcp_c, tcp_connections_number_from_int(i));
                 ++kill_count;
             }
         }
