@@ -100,15 +100,15 @@ bool tcp_relay_is_valid(const TCP_Connections *_Nonnull tcp_c, const uint8_t *_N
  */
 int send_packet_tcp_connection(const TCP_Connections *_Nonnull tcp_c, int connections_number, const uint8_t *_Nonnull packet, uint16_t length);
 
-/** @brief Return a TCP connection number for use in send_tcp_onion_request.
+/** @brief Put a TCP connection number for use in send_tcp_onion_request in `number`.
  *
  * TODO(irungentoo): This number is just the index of an array that the elements
  * can change without warning.
  *
- * return TCP connection number on success.
- * return -1 on failure.
+ * return true on success.
+ * return false on failure.
  */
-int get_random_tcp_onion_conn_number(const TCP_Connections *_Nonnull tcp_c);
+bool get_random_tcp_onion_conn_number(const TCP_Connections *_Nonnull tcp_c, TCP_Connections_Number *_Nonnull number);
 
 /** @brief Put IP_Port of a random onion TCP connection in ip_port.
  *
@@ -122,7 +122,7 @@ bool tcp_get_random_conn_ip_port(const TCP_Connections *_Nonnull tcp_c, IP_Port 
  * return 0 on success.
  * return -1 on failure.
  */
-int tcp_send_onion_request(TCP_Connections *_Nonnull tcp_c, uint32_t tcp_connections_number, const uint8_t *_Nonnull data, uint16_t length);
+int tcp_send_onion_request(TCP_Connections *_Nonnull tcp_c, TCP_Connections_Number tcp_connections_number, const uint8_t *_Nonnull data, uint16_t length);
 
 /** @brief Set if we want TCP_connection to allocate some connection for onion use.
  *
@@ -149,7 +149,7 @@ int tcp_send_forward_request(const Logger *_Nonnull logger, TCP_Connections *_No
  * return 0 on success.
  * return -1 on failure.
  */
-int tcp_send_oob_packet(const TCP_Connections *_Nonnull tcp_c, unsigned int tcp_connections_number, const uint8_t *_Nonnull public_key, const uint8_t *_Nonnull packet, uint16_t length);
+int tcp_send_oob_packet(const TCP_Connections *_Nonnull tcp_c, TCP_Connections_Number tcp_connections_number, const uint8_t *_Nonnull public_key, const uint8_t *_Nonnull packet, uint16_t length);
 
 typedef int tcp_data_cb(void *_Nonnull object, int crypt_connection_id, const uint8_t *_Nonnull packet, uint16_t length, void *_Nullable userdata);
 
@@ -167,24 +167,14 @@ void set_onion_packet_tcp_connection_callback(TCP_Connections *_Nonnull tcp_c, t
 void set_forwarding_packet_tcp_connection_callback(TCP_Connections *_Nonnull tcp_c,
         forwarded_response_cb *_Nullable tcp_forwarded_response_callback,
         void *_Nullable object);
-typedef int tcp_oob_cb(void *_Nonnull object, const uint8_t *_Nonnull public_key, unsigned int tcp_connections_number,
+typedef int tcp_oob_cb(void *_Nonnull object, const uint8_t *_Nonnull public_key, TCP_Connections_Number tcp_connections_number,
                        const uint8_t *_Nonnull packet, uint16_t length, void *_Nullable userdata);
 
 /** @brief Set the callback for TCP oob data packets. */
 void set_oob_packet_tcp_connection_callback(TCP_Connections *_Nonnull tcp_c, tcp_oob_cb *_Nonnull tcp_oob_callback, void *_Nonnull object);
 
-/** @brief Encode tcp_connections_number as a custom ip_port.
- *
- * return ip_port.
- */
-IP_Port tcp_connections_number_to_ip_port(unsigned int tcp_connections_number);
-
-/** @brief Decode ip_port created by tcp_connections_number_to_ip_port to tcp_connections_number.
- *
- * return true on success.
- * return false if ip_port is invalid.
- */
-bool ip_port_to_tcp_connections_number(const IP_Port *_Nonnull ip_port, unsigned int *_Nonnull tcp_connections_number);
+/** @brief The destination for packets that go through our TCP connection `tcp_connections_number`. */
+Destination tcp_connections_number_to_destination(TCP_Connections_Number tcp_connections_number);
 
 /** @brief Create a new TCP connection to public_key.
  *
@@ -228,7 +218,7 @@ uint32_t tcp_connection_to_online_tcp_relays(const TCP_Connections *_Nonnull tcp
  * return 0 on success.
  * return -1 on failure.
  */
-int add_tcp_number_relay_connection(const TCP_Connections *_Nonnull tcp_c, int connections_number, unsigned int tcp_connections_number);
+int add_tcp_number_relay_connection(const TCP_Connections *_Nonnull tcp_c, int connections_number, TCP_Connections_Number tcp_connections_number);
 
 /** @brief Add a TCP relay tied to a connection.
  *
@@ -248,7 +238,7 @@ int add_tcp_relay_global(TCP_Connections *_Nonnull tcp_c, const IP_Port *_Nonnul
 
 /** @brief Copy a maximum of max_num TCP relays we are connected to to tcp_relays.
  *
- * NOTE that the family of the copied ip ports will be set to TCP_INET or TCP_INET6.
+ * NOTE that the copied relays have `TRANSPORT_TCP` as their transport.
  *
  * return number of relays copied to tcp_relays on success.
  * return 0 on failure.
@@ -274,7 +264,7 @@ uint32_t tcp_copy_connected_relays_index(const TCP_Connections *_Nonnull tcp_c, 
 TCP_Connections *_Nullable new_tcp_connections(const Logger *_Nonnull logger, const Memory *_Nonnull mem, const Random *_Nonnull rng, const Network *_Nonnull ns, Mono_Time *_Nonnull mono_time,
         const uint8_t *_Nonnull secret_key, const TCP_Proxy_Info *_Nonnull proxy_info, Net_Profile *_Nonnull tcp_np);
 
-int kill_tcp_relay_connection(TCP_Connections *_Nonnull tcp_c, int tcp_connections_number);
+int kill_tcp_relay_connection(TCP_Connections *_Nonnull tcp_c, TCP_Connections_Number tcp_connections_number);
 
 void do_tcp_connections(const Logger *_Nonnull logger, TCP_Connections *_Nonnull tcp_c, void *_Nullable userdata);
 void kill_tcp_connections(TCP_Connections *_Nullable tcp_c);

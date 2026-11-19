@@ -143,7 +143,7 @@ const uint8_t *_Nonnull nc_get_self_secret_key(const Net_Crypto *_Nonnull c);
 TCP_Connections *_Nonnull nc_get_tcp_c(const Net_Crypto *_Nonnull c);
 
 typedef struct New_Connection {
-    IP_Port source;
+    Destination source;
     uint8_t public_key[CRYPTO_PUBLIC_KEY_SIZE]; /* The real public key of the peer. */
     uint8_t dht_public_key[CRYPTO_PUBLIC_KEY_SIZE]; /* The dht public key of the peer. */
     uint8_t recv_nonce[CRYPTO_NONCE_SIZE]; /* Nonce of received packets. */
@@ -296,15 +296,15 @@ int add_tcp_relay_peer(Net_Crypto *_Nonnull c, int crypt_connection_id, const IP
  */
 int add_tcp_relay(Net_Crypto *_Nonnull c, const IP_Port *_Nonnull ip_port, const uint8_t *_Nonnull public_key);
 
-/** @brief Return a random TCP connection number for use in send_tcp_onion_request.
+/** @brief Put a random TCP connection number for use in send_tcp_onion_request in `number`.
  *
  * TODO(irungentoo): This number is just the index of an array that the elements can
  * change without warning.
  *
- * return TCP connection number on success.
- * return -1 on failure.
+ * return true on success.
+ * return false on failure.
  */
-int get_random_tcp_con_number(const Net_Crypto *_Nonnull c);
+bool get_random_tcp_con_number(const Net_Crypto *_Nonnull c, TCP_Connections_Number *_Nonnull number);
 
 /** @brief Put IP_Port of a random onion TCP connection in ip_port.
  *
@@ -318,7 +318,7 @@ bool get_random_tcp_conn_ip_port(const Net_Crypto *_Nonnull c, IP_Port *_Nonnull
  * return 0 on success.
  * return -1 on failure.
  */
-int send_tcp_onion_request(Net_Crypto *_Nonnull c, unsigned int tcp_connections_number, const uint8_t *_Nonnull data, uint16_t length);
+int send_tcp_onion_request(Net_Crypto *_Nonnull c, TCP_Connections_Number tcp_connections_number, const uint8_t *_Nonnull data, uint16_t length);
 
 /**
  * Send a forward request to the TCP relay with IP_Port tcp_forwarder,
@@ -333,7 +333,7 @@ int send_tcp_forward_request(const Logger *_Nonnull logger, Net_Crypto *_Nonnull
 
 /** @brief Copy a maximum of num random TCP relays we are connected to to tcp_relays.
  *
- * NOTE that the family of the copied ip ports will be set to TCP_INET or TCP_INET6.
+ * NOTE that the copied relays have `TRANSPORT_TCP` as their transport.
  *
  * return number of relays copied to tcp_relays on success.
  * return 0 on failure.
