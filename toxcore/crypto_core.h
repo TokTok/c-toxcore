@@ -137,8 +137,9 @@ void crypto_memzero(void *_Nonnull data, size_t length);
  * @brief Compute a SHA256 hash (32 bytes).
  *
  * @param[out] hash The SHA256 hash of @p data will be written to this byte array.
+ * @param data The data to hash. It can be NULL if @p length is 0.
  */
-void crypto_sha256(uint8_t hash[_Nonnull CRYPTO_SHA256_SIZE], const uint8_t *_Nonnull data, size_t length);
+void crypto_sha256(uint8_t hash[_Nonnull CRYPTO_SHA256_SIZE], const uint8_t *_Nullable data, size_t length);
 
 /**
  * @brief Compute a SHA512 hash (64 bytes).

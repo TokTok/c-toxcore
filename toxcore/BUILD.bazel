@@ -1657,6 +1657,7 @@ cc_test(
         ":group",
         ":os_random",
         ":tox",
+        ":tox_dispatch",
         ":tox_log_level",
         ":tox_options",
         "//c-toxcore/testing/support",

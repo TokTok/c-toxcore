@@ -589,6 +589,8 @@ void tox_events_dispatch(Tox *_Nonnull tox, Tox_Events *_Nullable events, void *
  *
  * All pointers into this object and its sub-objects, including byte buffers,
  * will be invalid once this function returns.
+ *
+ * This function behaves like `free()`, so NULL is an acceptable argument value.
  */
 void tox_events_free(Tox_Events *_Nullable events);
 

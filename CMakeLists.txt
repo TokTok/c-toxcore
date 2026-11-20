@@ -658,6 +658,7 @@ if(UNITTEST AND TARGET GTest::gtest AND TARGET GTest::gmock)
   unit_test(toxcore tox)
   unit_test(toxcore tox_events)
   unit_test(toxcore util)
+  unit_test(toxencryptsave toxencryptsave)
 endif()
 
 ################################################################################

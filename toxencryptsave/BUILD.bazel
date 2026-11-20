@@ -1,3 +1,4 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_shell//shell:sh_library.bzl", "sh_library")
 load("//tools:no_undefined.bzl", "cc_library")
 
@@ -26,6 +27,17 @@ cc_library(
         "//c-toxcore/toxcore:os_random",
         "//c-toxcore/toxcore:rng",
         "@libsodium",
+    ],
+)
+
+cc_test(
+    name = "toxencryptsave_test",
+    size = "small",
+    srcs = ["toxencryptsave_test.cc"],
+    deps = [
+        ":toxencryptsave",
+        "@com_google_googletest//:gtest",
+        "@com_google_googletest//:gtest_main",
     ],
 )
 
