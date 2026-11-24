@@ -698,8 +698,8 @@ void toxav_callback_audio_bit_rate(ToxAV *_Nonnull av, toxav_audio_bit_rate_cb *
 bool toxav_video_send_frame(
     ToxAV *_Nonnull av, Tox_Friend_Number friend_number, Toxav_Width width, Toxav_Height height,
     const uint8_t y[_Nullable /*! width * height */],
-    const uint8_t u[_Nullable /*! width/2 * height/2 */],
-    const uint8_t v[_Nullable /*! width/2 * height/2 */],
+    const uint8_t u[_Nullable /*! (width/2) * (height/2) */],
+    const uint8_t v[_Nullable /*! (width/2) * (height/2) */],
     Toxav_Err_Send_Frame *_Nullable error);
 
 /**
