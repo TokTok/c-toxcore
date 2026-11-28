@@ -32,7 +32,7 @@ flaky_tests = {
 }
 
 extra_args = {
-    "proxy_test": ["$(location //c-toxcore/other/proxy)"],
+    "proxy_test": ["$(rootpath //c-toxcore/other/proxy)"],
 }
 
 extra_data = {
@@ -48,7 +48,7 @@ exclusive_tests = {
 [cc_test(
     name = src[:-2],
     srcs = [src],
-    args = ["$(location %s)" % src] + extra_args.get(
+    args = ["$(rootpath %s)" % src] + extra_args.get(
         src[:-2],
         [],
     ),

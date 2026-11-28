@@ -59,7 +59,7 @@ genrule(
         "e2e_fuzz_test_init.dat",
         "e2e_fuzz_test_bootstrap.dat",
     ],
-    cmd = "$(location :protodump) $(location e2e_fuzz_test_init.dat) $(location e2e_fuzz_test_bootstrap.dat)",
+    cmd = "$(execpath :protodump) $(execpath e2e_fuzz_test_init.dat) $(execpath e2e_fuzz_test_bootstrap.dat)",
     tags = ["manual"],
     tools = [":protodump"],
 )
