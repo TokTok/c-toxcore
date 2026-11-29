@@ -68,6 +68,7 @@ Shared_Key_Cache *shared_key_cache_new(
     }
 
     res->self_secret_key = self_secret_key;
+    res->timeout = timeout;
     res->mono_time = mono_time;
     res->mem = mem;
     res->secure_mem = secure_mem;
