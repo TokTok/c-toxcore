@@ -1,9 +1,9 @@
 #include "framework/framework.h"
 #include <stdio.h>
 #include <string.h>
-#include <stdlib.h>
 
 #define NUM_PEERS 5
+static_assert(NUM_PEERS >= 4, "Peers 1 to 3 have roles in this test");
 #define GROUP_NAME "Moderation Test Group"
 #define GROUP_NAME_LEN (sizeof(GROUP_NAME) - 1)
 
@@ -11,7 +11,8 @@ typedef struct {
     uint32_t group_number;
     uint8_t chat_id[TOX_GROUP_CHAT_ID_SIZE];
     bool chat_id_ready;
-    uint32_t peer_count;
+    // Our key in the group, so the others can tell which node joined.
+    uint8_t public_key[TOX_GROUP_PEER_PUBLIC_KEY_SIZE];
     bool connected;
     Tox_Group_Role self_role;
     Tox_Group_Voice_State voice_state;
@@ -32,6 +33,21 @@ static void on_group_self_join(const Tox_Event_Group_Self_Join *event, void *use
     tox_node_log(self, "Joined group %u (Peer ID: %u) with role %s", group_number, self_id, tox_group_role_to_string(state->self_role));
 }
 
+static uint32_t node_with_public_key(ToxNode *self, const uint8_t public_key[TOX_GROUP_PEER_PUBLIC_KEY_SIZE])
+{
+    ToxScenario *s = tox_node_get_scenario(self);
+
+    for (uint32_t i = 0; i < NUM_PEERS; ++i) {
+        const ModState *node_state = (const ModState *)tox_node_get_peer_ctx(tox_scenario_get_node(s, i));
+        if (memcmp(node_state->public_key, public_key, TOX_GROUP_PEER_PUBLIC_KEY_SIZE) == 0) {
+            return i;
+        }
+    }
+
+    ck_assert_msg(false, "a peer joined that isn't one of our nodes");
+    return UINT32_MAX;
+}
+
 static void on_group_peer_join(const Tox_Event_Group_Peer_Join *event, void *user_data)
 {
     ToxNode *self = (ToxNode *)user_data;
@@ -39,26 +55,11 @@ static void on_group_peer_join(const Tox_Event_Group_Peer_Join *event, void *use
     uint32_t group_number = tox_event_group_peer_join_get_group_number(event);
     uint32_t peer_id = tox_event_group_peer_join_get_peer_id(event);
 
-    tox_node_log(self, "Peer %u joined the group", peer_id);
-    state->peer_count++;
-
-    Tox_Err_Group_Peer_Query q_err;
-    size_t length = tox_group_peer_get_name_size(tox_node_get_tox(self), group_number, peer_id, &q_err);
-    if (q_err == TOX_ERR_GROUP_PEER_QUERY_OK && length > 0) {
-        uint8_t name[TOX_MAX_NAME_LENGTH];
-        tox_group_peer_get_name(tox_node_get_tox(self), group_number, peer_id, name, &q_err);
-        if (q_err == TOX_ERR_GROUP_PEER_QUERY_OK) {
-            tox_node_log(self, "Peer %u name identified: %.*s", peer_id, (int)length, name);
-            if (length == 7 && memcmp(name, "Founder", 7) == 0) {
-                state->peer_ids[0] = peer_id;
-            } else if (length >= 5 && memcmp(name, "Peer", 4) == 0) {
-                int idx = atoi((const char *)name + 4);
-                if (idx > 0 && idx < NUM_PEERS) {
-                    state->peer_ids[idx] = peer_id;
-                }
-            }
-        }
-    }
+    uint8_t public_key[TOX_GROUP_PEER_PUBLIC_KEY_SIZE];
+    ck_assert(tox_group_peer_get_public_key(tox_node_get_tox(self), group_number, peer_id, public_key, nullptr));
+    const uint32_t node = node_with_public_key(self, public_key);
+    state->peer_ids[node] = peer_id;
+    tox_node_log(self, "Peer %u joined the group: %s", peer_id, tox_node_get_alias(tox_scenario_get_node(tox_node_get_scenario(self), node)));
 }
 
 static void on_group_moderation(const Tox_Event_Group_Moderation *event, void *user_data)
@@ -136,8 +137,10 @@ static void founder_script(ToxNode *self, void *ctx)
     common_init(self, state);
 
     Tox_Err_Group_New err_new;
-    state->group_number = tox_group_new(tox, TOX_GROUP_PRIVACY_STATE_PUBLIC, (const uint8_t *)GROUP_NAME, GROUP_NAME_LEN, (const uint8_t *)"Founder", 7, &err_new);
+    state->group_number = tox_group_new(tox, TOX_GROUP_PRIVACY_STATE_PUBLIC, (const uint8_t *)GROUP_NAME, GROUP_NAME_LEN, (const uint8_t *)tox_node_get_alias(self), strlen(tox_node_get_alias(self)),
+                                        &err_new);
     ck_assert(err_new == TOX_ERR_GROUP_NEW_OK);
+    tox_group_self_get_public_key(tox, state->group_number, state->public_key, nullptr);
 
     state->self_role = TOX_GROUP_ROLE_FOUNDER;
     state->peer_ids[0] = tox_group_self_get_peer_id(tox, state->group_number, nullptr);
@@ -146,10 +149,6 @@ static void founder_script(ToxNode *self, void *ctx)
     state->chat_id_ready = true;
 
     // Barrier 1: Wait for all peers to join and be seen by everyone
-    WAIT_UNTIL(state->peer_count == NUM_PEERS - 1);
-    tox_node_log(self, "All peers joined");
-
-    // Wait until we know all peer IDs
     for (int i = 1; i < NUM_PEERS; ++i) {
         WAIT_UNTIL(state->peer_ids[i] != UINT32_MAX);
     }
@@ -223,14 +222,13 @@ static void peer_script(ToxNode *self, void *ctx)
     }
     tox_node_log(self, "Got chat ID from founder");
 
-    char name[16];
-    snprintf(name, sizeof(name), "Peer%u", tox_node_get_index(self));
     Tox_Err_Group_Join err_join;
-    state->group_number = tox_group_join(tox, founder_view->chat_id, (const uint8_t *)name, strlen(name), nullptr, 0, &err_join);
+    state->group_number = tox_group_join(tox, founder_view->chat_id, (const uint8_t *)tox_node_get_alias(self), strlen(tox_node_get_alias(self)), nullptr, 0, &err_join);
     if (state->group_number == UINT32_MAX) {
         tox_node_log(self, "tox_group_join failed with error %u", err_join);
     }
     ck_assert(state->group_number != UINT32_MAX);
+    tox_group_self_get_public_key(tox, state->group_number, state->public_key, nullptr);
 
     WAIT_UNTIL(state->connected);
 
@@ -346,10 +344,8 @@ int main(int argc, char *argv[])
     ToxNode *nodes[NUM_PEERS];
 
     nodes[0] = tox_scenario_add_node(s, "Founder", founder_script, &states[0], sizeof(ModState));
-    static char aliases[NUM_PEERS][16];
-    for (int i = 1; i < NUM_PEERS; ++i) {
-        snprintf(aliases[i], sizeof(aliases[i]), "Peer%d", i);
-        nodes[i] = tox_scenario_add_node(s, aliases[i], peer_script, &states[i], sizeof(ModState));
+    for (uint32_t i = 1; i < NUM_PEERS; ++i) {
+        nodes[i] = tox_scenario_add_node_f(s, peer_script, &states[i], sizeof(ModState), "Peer%u", i);
     }
 
     for (int i = 0; i < NUM_PEERS; ++i) {

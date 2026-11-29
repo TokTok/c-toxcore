@@ -662,6 +662,25 @@ ToxNode *tox_scenario_add_node(ToxScenario *s, const char *alias, tox_node_scrip
     return tox_scenario_add_node_ex(s, alias, script, ctx, ctx_size, nullptr);
 }
 
+ToxNode *tox_scenario_add_node_f(ToxScenario *s, tox_node_script_cb *script, void *ctx, size_t ctx_size, const char *alias_format, ...)
+{
+    va_list args;
+    va_start(args, alias_format);
+    const int length = vsnprintf(nullptr, 0, alias_format, args);
+    va_end(args);
+    ck_assert(length >= 0);
+
+    char *alias = (char *)malloc((size_t)length + 1);
+    ck_assert(alias != nullptr);
+    va_start(args, alias_format);
+    vsnprintf(alias, (size_t)length + 1, alias_format, args);
+    va_end(args);
+
+    ToxNode *node = tox_scenario_add_node(s, alias, script, ctx, ctx_size);
+    free(alias);
+    return node;
+}
+
 ToxNode *tox_scenario_get_node(ToxScenario *s, uint32_t index)
 {
     if (index >= s->num_nodes) {

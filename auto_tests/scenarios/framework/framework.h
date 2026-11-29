@@ -49,6 +49,11 @@ ToxNode *tox_scenario_add_node(ToxScenario *s, const char *alias, tox_node_scrip
 ToxNode *tox_scenario_add_node_ex(ToxScenario *s, const char *alias, tox_node_script_cb *script, void *ctx, size_t ctx_size, const Tox_Options *options);
 
 /**
+ * Like add_node, with the alias made from a printf format, e.g. "Peer%u".
+ */
+ToxNode *tox_scenario_add_node_f(ToxScenario *s, tox_node_script_cb *script, void *ctx, size_t ctx_size, const char *alias_format, ...) GNU_PRINTF(5, 6);
+
+/**
  * Returns a node by its index in the scenario.
  */
 ToxNode *tox_scenario_get_node(ToxScenario *s, uint32_t index);
