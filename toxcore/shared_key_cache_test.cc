@@ -40,7 +40,7 @@ protected:
         logger = logger_new(&node->c_memory);
 
         cache = shared_key_cache_new(
-            logger, mono_time, &node->c_memory, &node->c_memory, alice_sk, 10000, 4);
+            logger, mono_time, &node->c_memory, &node->c_memory, alice_sk, 10, 4);
         ASSERT_NE(cache, nullptr);
     }
 
@@ -49,6 +49,18 @@ protected:
         shared_key_cache_free(cache);
         logger_kill(logger);
         mono_time_free(&node->c_memory, mono_time);
+    }
+
+    /** Looks up 3 keys in one bucket. An evicted key goes back into the first empty slot. */
+    void fill_bucket(std::uint8_t pks[3][CRYPTO_PUBLIC_KEY_SIZE], const std::uint8_t *pointers[3])
+    {
+        for (int i = 0; i < 3; ++i) {
+            std::uint8_t sk[CRYPTO_SECRET_KEY_SIZE];
+            do {
+                crypto_new_keypair(&node->c_random, pks[i], sk);
+            } while (pks[i][8] != 0x42);
+            pointers[i] = shared_key_cache_lookup(cache, pks[i]);
+        }
     }
 
     std::unique_ptr<Simulation> sim;
@@ -80,16 +92,29 @@ TEST_F(SharedKeyCacheTest, BasicLookup)
 
 TEST_F(SharedKeyCacheTest, TimeoutEviction)
 {
-    std::uint8_t bob_pk[CRYPTO_PUBLIC_KEY_SIZE], bob_sk[CRYPTO_SECRET_KEY_SIZE];
-    crypto_new_keypair(&node->c_random, bob_pk, bob_sk);
+    std::uint8_t pks[3][CRYPTO_PUBLIC_KEY_SIZE];
+    const std::uint8_t *pointers[3];
+    fill_bucket(pks, pointers);
 
-    shared_key_cache_lookup(cache, bob_pk);
     sim->advance_time(11000);  // Past 10s timeout
     mono_time_update(mono_time);
 
-    // Should re-compute/re-insert after timeout
-    const std::uint8_t *shared = shared_key_cache_lookup(cache, bob_pk);
-    ASSERT_NE(shared, nullptr);
+    shared_key_cache_lookup(cache, pks[2]);
+    EXPECT_NE(shared_key_cache_lookup(cache, pks[1]), pointers[1]);
+}
+
+TEST_F(SharedKeyCacheTest, KeysStayUntilTimeout)
+{
+    std::uint8_t pks[3][CRYPTO_PUBLIC_KEY_SIZE];
+    const std::uint8_t *pointers[3];
+    fill_bucket(pks, pointers);
+
+    sim->advance_time(2000);  // Less than the 10s timeout
+    mono_time_update(mono_time);
+
+    // Each lookup evicts the keys in its bucket that timed out.
+    shared_key_cache_lookup(cache, pks[2]);
+    EXPECT_EQ(shared_key_cache_lookup(cache, pks[1]), pointers[1]);
 }
 
 TEST_F(SharedKeyCacheTest, SlotExhaustionAndLRU)

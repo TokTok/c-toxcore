@@ -29,7 +29,7 @@ typedef struct Shared_Key_Cache Shared_Key_Cache;
  * @param secure_mem Memory allocator used for the keys.
  * @param self_secret_key Our own secret key of length CRYPTO_SECRET_KEY_SIZE,
  * it must not change during the lifetime of the cache.
- * @param timeout Number of milliseconds, after which a key should be evicted.
+ * @param timeout Number of seconds, after which a key should be evicted.
  * @param keys_per_slot There are 256 slots, this controls how many keys are stored per slot and the size of the cache.
  * @return nullptr on error.
  */

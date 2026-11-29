@@ -68,6 +68,7 @@ Shared_Key_Cache *shared_key_cache_new(
     }
 
     res->self_secret_key = self_secret_key;
+    res->timeout = timeout;
     res->mono_time = mono_time;
     res->mem = mem;
     res->secure_mem = secure_mem;
@@ -131,8 +132,7 @@ const uint8_t *shared_key_cache_lookup(Shared_Key_Cache *cache, const uint8_t pu
             continue;
         }
 
-        const bool timed_out = (bucket_start[i].time_last_requested + cache->timeout) < cur_time;
-        if (timed_out) {
+        if (mono_time_is_timeout(cache->mono_time, bucket_start[i].time_last_requested, cache->timeout)) {
             shared_key_set_empty(cache->log, &bucket_start[i]);
         }
     }
