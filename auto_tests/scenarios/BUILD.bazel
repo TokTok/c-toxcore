@@ -31,14 +31,21 @@ _MEDIUM_SCENARIOS = [
     "scenario_toxav_many_test.c",
 ]
 
+# LAN discovery only finds nodes on the first ports, which other tests also use.
+_EXCLUSIVE_SCENARIOS = [
+    "scenario_lan_discovery_test.c",
+]
+
 [cc_test(
     name = src[len("scenario_"):-2],
     size = "medium" if src in _MEDIUM_SCENARIOS else "small",
     srcs = [src],
+    tags = ["exclusive"] if src in _EXCLUSIVE_SCENARIOS else [],
     deps = [
         ":scenario_framework",
         "//c-toxcore/toxav",
         "//c-toxcore/toxcore",
+        "//c-toxcore/toxcore:network",
         "//c-toxcore/toxcore:tox",
     ],
 ) for src in glob(["scenario_*_test.c"])]

@@ -1,6 +1,8 @@
 #include "framework/framework.h"
 #include <stdio.h>
 
+#include "../../toxcore/network.h"
+
 static void alice_script(ToxNode *self, void *ctx)
 {
     tox_node_log(self, "Waiting for LAN discovery...");
@@ -25,15 +27,21 @@ static void bob_script(ToxNode *self, void *ctx)
 
 int main(int argc, char *argv[])
 {
-    ToxScenario *s = tox_scenario_new(argc, argv, 60000);
+    // LAN discovery takes 100 seconds to send to every port in its range.
+    ToxScenario *s = tox_scenario_new(argc, argv, 120000);
 
     Tox_Options *opts = tox_options_new(nullptr);
     tox_options_set_ipv6_enabled(opts, false);
     tox_options_set_local_discovery_enabled(opts, true);
+    // LAN discovery only sends to these ports.
+    tox_options_set_start_port(opts, TOX_PORTRANGE_FROM);
+    tox_options_set_end_port(opts, TOX_PORTRANGE_TO);
 
     // Both nodes have local discovery enabled and NO bootstrap
-    tox_scenario_add_node_ex(s, "Alice", alice_script, nullptr, 0, opts);
-    tox_scenario_add_node_ex(s, "Bob", bob_script, nullptr, 0, opts);
+    const ToxNode *alice = tox_scenario_add_node_ex(s, "Alice", alice_script, nullptr, 0, opts);
+    const ToxNode *bob = tox_scenario_add_node_ex(s, "Bob", bob_script, nullptr, 0, opts);
+    // Fails if other tests hold every port in the range.
+    ck_assert(alice != nullptr && bob != nullptr);
 
     tox_options_free(opts);
 
