@@ -10,7 +10,7 @@
 #include "attributes.h"
 #include "ccompat.h"
 #include "events/events_alloc.h" // IWYU pragma: keep
-#include "tox_event.h"
+#include "tox_event_struct.h"
 #include "tox_events.h"
 
 struct Tox_Dispatch {
