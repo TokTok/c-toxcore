@@ -9,6 +9,7 @@
 #include "../ccompat.h"
 #include "../mem.h"
 #include "../tox_event.h"
+#include "../tox_event_struct.h"
 #include "../tox_events.h"
 
 Tox_Events_State *tox_events_alloc(Tox_Events_State *state)

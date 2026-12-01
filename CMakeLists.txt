@@ -380,6 +380,7 @@ set(toxcore_SOURCES
   toxcore/tox_dispatch.h
   toxcore/tox_event.c
   toxcore/tox_event.h
+  toxcore/tox_event_struct.h
   toxcore/tox_events.c
   toxcore/tox_events.h
   toxcore/tox_log_level.c
@@ -413,6 +414,7 @@ if(EXPERIMENTAL_API)
   set(toxcore_API_HEADERS ${toxcore_API_HEADERS}
     ${toxcore_SOURCE_DIR}/toxcore/tox_attributes.h^tox
     ${toxcore_SOURCE_DIR}/toxcore/tox_dispatch.h^tox
+    ${toxcore_SOURCE_DIR}/toxcore/tox_event.h^tox
     ${toxcore_SOURCE_DIR}/toxcore/tox_events.h^tox
     ${toxcore_SOURCE_DIR}/toxcore/tox_private.h^tox)
 endif()
