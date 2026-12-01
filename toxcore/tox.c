@@ -35,7 +35,7 @@
 #include "network.h"
 #include "onion_client.h"
 #include "state.h"
-#include "tox_event.h"
+#include "tox_event_struct.h"
 #include "tox_events.h"
 #include "tox_log_level.h"
 #include "tox_options.h"
