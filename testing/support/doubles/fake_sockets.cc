@@ -425,11 +425,11 @@ int FakeTcpSocket::recv(uint8_t *_Nonnull buf, std::size_t len)
 
     std::size_t actual = std::min(len, recv_buffer_.size());
     if (universe_.is_verbose() && actual > 0) {
-        char remote_ip_str[TOX_INET_ADDRSTRLEN];
-        ip_parse_addr(&remote_addr_.ip, remote_ip_str, sizeof(remote_ip_str));
-        std::cerr << "[FakeTcpSocket] Port " << local_port_ << " (Peer: " << remote_ip_str << ":"
-                  << net_ntohs(remote_addr_.port) << ") recv requested " << len << " got " << actual
-                  << " (remaining " << recv_buffer_.size() - actual << ")" << std::endl;
+        Ip_Ntoa remote_ip_str;
+        net_ip_ntoa(&remote_addr_.ip, &remote_ip_str);
+        std::cerr << "[FakeTcpSocket] Port " << local_port_ << " (Peer: " << remote_ip_str.buf
+                  << ":" << net_ntohs(remote_addr_.port) << ") recv requested " << len << " got "
+                  << actual << " (remaining " << recv_buffer_.size() - actual << ")" << std::endl;
     }
     for (std::size_t i = 0; i < actual; ++i) {
         buf[i] = recv_buffer_.front();
@@ -504,9 +504,9 @@ bool FakeTcpSocket::handle_packet(const Packet &p)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (universe_.is_verbose()) {
-        char remote_ip_str[TOX_INET_ADDRSTRLEN];
-        ip_parse_addr(&remote_addr_.ip, remote_ip_str, sizeof(remote_ip_str));
-        std::cerr << "Handle Packet: Port " << local_port_ << " (Peer: " << remote_ip_str << ":"
+        Ip_Ntoa remote_ip_str;
+        net_ip_ntoa(&remote_addr_.ip, &remote_ip_str);
+        std::cerr << "Handle Packet: Port " << local_port_ << " (Peer: " << remote_ip_str.buf << ":"
                   << net_ntohs(remote_addr_.port) << ") Flags " << TcpFlags{p.tcp_flags}
                   << " State " << state_ << " From " << net_ntohs(p.from.port) << std::endl;
     }
@@ -644,10 +644,10 @@ bool FakeTcpSocket::handle_packet(const Packet &p)
             if (!p.data.empty()) {
                 if (recv_buffer_.size() + p.data.size() <= kMaxBufferSize) {
                     if (universe_.is_verbose()) {
-                        char remote_ip_str[TOX_INET_ADDRSTRLEN];
-                        ip_parse_addr(&remote_addr_.ip, remote_ip_str, sizeof(remote_ip_str));
+                        Ip_Ntoa remote_ip_str;
+                        net_ip_ntoa(&remote_addr_.ip, &remote_ip_str);
                         std::cerr << "[FakeTcpSocket] Port " << local_port_
-                                  << " (Peer: " << remote_ip_str << ":"
+                                  << " (Peer: " << remote_ip_str.buf << ":"
                                   << net_ntohs(remote_addr_.port) << ") adding " << p.data.size()
                                   << " bytes to buffer (currently " << recv_buffer_.size() << ")"
                                   << std::endl;

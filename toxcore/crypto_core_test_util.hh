@@ -30,6 +30,7 @@ struct PublicKey : private std::array<std::uint8_t, CRYPTO_PUBLIC_KEY_SIZE> {
     }
 
     PublicKey(std::initializer_list<std::uint8_t> const &arr)
+        : Base{}
     {
         std::copy(arr.begin(), arr.end(), begin());
     }

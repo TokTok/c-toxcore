@@ -33,10 +33,10 @@ class TestNode {
 public:
     TestNode(SimulatedEnvironment &env, std::uint16_t port, bool enable_trace = false)
         : dht_wrapper_(env, port)
+        , trace_enabled_(enable_trace)
         , net_profile_(netprof_new(dht_wrapper_.logger(), &dht_wrapper_.node().c_memory),
               [mem = &dht_wrapper_.node().c_memory](Net_Profile *p) { netprof_kill(mem, p); })
         , net_crypto_(nullptr, [](Net_Crypto *c) { kill_net_crypto(c); })
-        , trace_enabled_(enable_trace)
     {
         // Setup Logger to stderr
         logger_callback_log(
@@ -193,10 +193,11 @@ private:
         return 0;
     }
 
+    // This must outlive net_crypto_. The logger reads it while net_crypto_ is being destroyed.
+    bool trace_enabled_ = false;
     // Use std::function for the deleter to allow capturing memory pointer
     std::unique_ptr<Net_Profile, std::function<void(Net_Profile *)>> net_profile_;
     std::unique_ptr<Net_Crypto, void (*)(Net_Crypto *)> net_crypto_;
-    bool trace_enabled_ = false;
 };
 
 template <typename DHTWrapper>
