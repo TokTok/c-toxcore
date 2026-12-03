@@ -295,6 +295,12 @@ apt-get update
 apt-get install docker.io
 ```
 
+On openSUSE:
+
+```sh
+zypper install docker
+```
+
 Get the toxcore source code and navigate to `other/docker/windows`.
 
 Build the container image based on the Dockerfile. The following options are

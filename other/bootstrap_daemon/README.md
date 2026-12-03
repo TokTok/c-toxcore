@@ -52,6 +52,7 @@ You must uncomment the next line in tox-bootstrapd.service, if you want to use p
 ```
 
 and, possibly, install `libcap2-bin` or `libcap2` package, depending of your distribution.
+On openSUSE, the package is `libcap-progs`.
 
 Reload systemd units definitions, enable service for automatic start (if needed), start it and verify it's running: 
 ```sh
