@@ -13,9 +13,7 @@
   - [Updating](#updating-2)
   - [Troubleshooting](#troubleshooting-2)
 
-
 These instructions are primarily tested on Debian Linux, Wheezy for SysVinit and Jessie for systemd, but they should work on other POSIX-compliant systems too.
-
 
 ## For `systemd` users
 
@@ -24,16 +22,19 @@ These instructions are primarily tested on Debian Linux, Wheezy for SysVinit and
 For security reasons we run the daemon under its own user.
 
 Create a new user by executing the following:
+
 ```sh
 sudo useradd --home-dir /var/lib/tox-bootstrapd --create-home --system --shell /sbin/nologin --comment "Account to run Tox's DHT bootstrap daemon" --user-group tox-bootstrapd
 ```
 
 Restrict access to home directory:
+
 ```sh
 sudo chmod 700 /var/lib/tox-bootstrapd
 ```
 
 Copy `tox-bootstrapd.conf` file to where `ExecStart=` from `tox-bootstrapd.service` points to. By default it's `/etc/tox-bootstrapd.conf`.
+
 ```sh
 sudo cp tox-bootstrapd.conf /etc/tox-bootstrapd.conf
 ```
@@ -41,6 +42,7 @@ sudo cp tox-bootstrapd.conf /etc/tox-bootstrapd.conf
 Go over everything in the copied `tox-bootstrapd.conf` file. Set options you want and add actual working nodes to the `bootstrap_nodes` list, instead of the example ones, if you want your node to connect to the Tox network. Make sure `pid_file_path` matches `PIDFile=` from `tox-bootstrapd.service`.
 
 Copy `tox-bootstrapd.service` to `/etc/systemd/system/`:
+
 ```sh
 sudo cp tox-bootstrapd.service /etc/systemd/system/
 ```
@@ -54,7 +56,8 @@ You must uncomment the next line in tox-bootstrapd.service, if you want to use p
 and, possibly, install `libcap2-bin` or `libcap2` package, depending of your distribution.
 On openSUSE, the package is `libcap-progs`.
 
-Reload systemd units definitions, enable service for automatic start (if needed), start it and verify it's running: 
+Reload systemd units definitions, enable service for automatic start (if needed), start it and verify it's running:
+
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl enable tox-bootstrapd.service
@@ -63,6 +66,7 @@ sudo systemctl status tox-bootstrapd.service
 ```
 
 Get your public key and check that the daemon initialized correctly:
+
 ```sh
 sudo grep "tox-bootstrapd" /var/log/syslog
 ```
@@ -96,11 +100,13 @@ sudo systemctl start tox-bootstrapd.service
 ### Troubleshooting
 
 - Check daemon's status:
+
 ```sh
 sudo systemctl status tox-bootstrapd.service
 ```
 
 - Check the log for errors:
+
 ```sh
 sudo grep "tox-bootstrapd" /var/log/syslog
 # or
@@ -115,26 +121,26 @@ sudo journalctl -f _SYSTEMD_UNIT=tox-bootstrapd.service
 
 - Make sure tox-bootstrapd location matches its path in tox-bootstrapd.service file.
 
-
-
 ## For `SysVinit` users
-
 
 ### Setting up
 
 For security reasons we run the daemon under its own user.
 
 Create a new user by executing the following:
+
 ```sh
 sudo useradd --home-dir /var/lib/tox-bootstrapd --create-home --system --shell /sbin/nologin --comment "Account to run Tox's DHT bootstrap daemon" --user-group tox-bootstrapd
 ```
 
 Restrict access to home directory:
+
 ```sh
 sudo chmod 700 /var/lib/tox-bootstrapd
 ```
 
 Copy `tox-bootstrapd.conf` file to where `CFGFILE` variable from `tox-bootstrapd.sh` points to. By default it's `/etc/tox-bootstrapd.conf`.
+
 ```sh
 sudo cp tox-bootstrapd.conf /etc/tox-bootstrapd.conf
 ```
@@ -150,16 +156,19 @@ sudo setcap CAP_NET_BIND_SERVICE=+eip /usr/local/bin/tox-bootstrapd
 ```
 
 Copy `tox-bootstrapd.sh` init script to `/etc/init.d/tox-bootstrapd` (note the disappearance of ".sh" ending):
+
 ```sh
 sudo cp tox-bootstrapd.sh /etc/init.d/tox-bootstrapd
 ```
 
 Set permissions for the init system to run the script:
+
 ```sh
 sudo chmod 755 /etc/init.d/tox-bootstrapd
 ```
 
 Make the init system aware of the script, start the daemon and verify it's running:
+
 ```sh
 sudo update-rc.d tox-bootstrapd defaults
 sudo service tox-bootstrapd start
@@ -167,10 +176,10 @@ sudo service tox-bootstrapd status
 ```
 
 Get your public key and check that the daemon initialized correctly:
+
 ```sh
 sudo grep "tox-bootstrapd" /var/log/syslog
 ```
-
 
 ### Updating
 
@@ -195,11 +204,13 @@ sudo service tox-bootstrapd start
 ### Troubleshooting
 
 - Check daemon's status:
+
 ```sh
 sudo service tox-bootstrapd status
 ```
 
-- Check the log for errors: 
+- Check the log for errors:
+
 ```sh
 sudo grep "tox-bootstrapd" /var/log/syslog
 ```
@@ -211,7 +222,6 @@ sudo grep "tox-bootstrapd" /var/log/syslog
 - Make sure tox-bootstrapd has read permission for the config file.
 
 - Make sure tox-bootstrapd location matches its path in the `/etc/init.d/tox-bootstrapd` init script.
-
 
 ## For `Docker` users:
 
@@ -263,6 +273,7 @@ docker run -d --name tox-bootstrapd --restart always \
 We create a new user and protect its home directory in order to mount it in the Docker image, so that the keypair the daemon uses would be stored on the host system, which makes it less likely that you would loose the keypair while playing with or updating the Docker container.
 
 You can check logs for your public key or any errors:
+
 ```sh
 docker logs tox-bootstrapd
 ```
@@ -299,11 +310,13 @@ docker run -d --name tox-bootstrapd --restart always \
 ### Troubleshooting
 
 - Check if the container is running:
+
 ```sh
 docker ps -a
 ```
 
 - Check the log for errors:
+
 ```sh
 docker logs tox-bootstrapd
 ```
