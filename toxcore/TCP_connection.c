@@ -1233,7 +1233,7 @@ static int tcp_conn_oob_callback(void *_Nonnull object, const uint8_t *_Nonnull 
     return 0;
 }
 
-static int tcp_onion_callback(void *_Nonnull object, const uint8_t *_Nonnull data, uint16_t length, void *_Nonnull userdata)
+static int tcp_onion_callback(void *_Nonnull object, const uint8_t *_Nonnull data, uint16_t length, void *_Nullable userdata)
 {
     TCP_Connections *tcp_c = (TCP_Connections *)object;
 

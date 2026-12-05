@@ -548,4 +548,47 @@ TEST(Tox, FreeFunctionsTakeNull)
     tox_iterate_options_free(nullptr);
 }
 
+TEST(Tox, OptionsCopyFreesWhatTheDestinationOwned)
+{
+    Tox_Options *src = tox_options_new(nullptr);
+    Tox_Options *dest = tox_options_new(nullptr);
+    ASSERT_NE(src, nullptr);
+    ASSERT_NE(dest, nullptr);
+    tox_options_set_experimental_owned_data(src, true);
+    tox_options_set_experimental_owned_data(dest, true);
+
+    const std::array<std::uint8_t, 3> old_savedata{1, 2, 3};
+    const std::array<std::uint8_t, 2> new_savedata{4, 5};
+    ASSERT_TRUE(tox_options_set_proxy_host(dest, "old-host"));
+    ASSERT_TRUE(tox_options_set_savedata_data(dest, old_savedata.data(), old_savedata.size()));
+    ASSERT_TRUE(tox_options_set_proxy_host(src, "localhost"));
+    ASSERT_TRUE(tox_options_set_savedata_data(src, new_savedata.data(), new_savedata.size()));
+
+    tox_options_copy(dest, src);
+    EXPECT_STREQ(tox_options_get_proxy_host(dest), "localhost");
+    ASSERT_EQ(tox_options_get_savedata_length(dest), new_savedata.size());
+    EXPECT_EQ(tox_options_get_savedata_data(dest)[1], 5);
+
+    tox_options_free(dest);
+    tox_options_free(src);
+}
+
+TEST(Tox, OptionsCopyToItselfKeepsThem)
+{
+    Tox_Options *options = tox_options_new(nullptr);
+    ASSERT_NE(options, nullptr);
+    tox_options_set_experimental_owned_data(options, true);
+
+    const std::array<std::uint8_t, 2> savedata{4, 5};
+    ASSERT_TRUE(tox_options_set_proxy_host(options, "localhost"));
+    ASSERT_TRUE(tox_options_set_savedata_data(options, savedata.data(), savedata.size()));
+
+    tox_options_copy(options, options);
+    EXPECT_STREQ(tox_options_get_proxy_host(options), "localhost");
+    ASSERT_EQ(tox_options_get_savedata_length(options), savedata.size());
+    EXPECT_EQ(tox_options_get_savedata_data(options)[1], 5);
+
+    tox_options_free(options);
+}
+
 }  // namespace
