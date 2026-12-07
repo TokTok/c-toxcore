@@ -3530,9 +3530,9 @@ Messenger *new_messenger(Mono_Time *mono_time, const Memory *mem, const Memory *
 
         kill_onion(onion);
         kill_onion_announce(onion_a);
+        kill_friend_connections(fr_c);
         kill_onion_client(onion_c);
         kill_gca(m->group_announce);
-        kill_friend_connections(fr_c);
         kill_announcements(m->announce);
         kill_forwarding(m->forwarding);
         kill_net_crypto(m->net_crypto);
@@ -3556,9 +3556,9 @@ Messenger *new_messenger(Mono_Time *mono_time, const Memory *mem, const Memory *
 
         kill_onion(m->onion);
         kill_onion_announce(m->onion_a);
+        kill_friend_connections(m->fr_c);
         kill_onion_client(m->onion_c);
         kill_gca(m->group_announce);
-        kill_friend_connections(m->fr_c);
         kill_announcements(m->announce);
         kill_forwarding(m->forwarding);
         kill_net_crypto(m->net_crypto);
