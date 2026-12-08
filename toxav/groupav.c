@@ -381,16 +381,14 @@ int groupchat_disable_av(const Group_Chats *g_c, Tox_Conference_Number conferenc
     const int numpeers = group_number_peers(g_c, conference_number, false);
 
     if (numpeers < 0) {
-        kill_group_av(group_av);
         return -1;
     }
 
     for (uint32_t i = 0; i < (uint32_t)numpeers; ++i) {
-        group_av_peer_delete(group_av, conference_number, group_peer_get_object(g_c, conference_number, i));
+        void *peer_object = group_peer_get_object(g_c, conference_number, i);
         group_peer_set_object(g_c, conference_number, i, nullptr);
+        group_av_peer_delete(group_av, conference_number, peer_object);
     }
-
-    kill_group_av(group_av);
 
     if (group_set_object(g_c, conference_number, nullptr) == -1
             || callback_groupchat_peer_new(g_c, conference_number, nullptr) == -1
@@ -399,6 +397,7 @@ int groupchat_disable_av(const Group_Chats *g_c, Tox_Conference_Number conferenc
         return -1;
     }
 
+    kill_group_av(group_av);
     return 0;
 }
 
