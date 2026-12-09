@@ -1141,7 +1141,7 @@ static int handle_announce_response_old(void *_Nonnull object, const IP_Port *_N
 
 #define DATA_IN_RESPONSE_MIN_SIZE ONION_DATA_IN_RESPONSE_MIN_SIZE
 
-static int handle_data_response(void *_Nonnull object, const IP_Port *_Nonnull source, const uint8_t *_Nonnull packet, uint16_t length, void *_Nonnull userdata)
+static int handle_data_response(void *_Nonnull object, const IP_Port *_Nonnull source, const uint8_t *_Nonnull packet, uint16_t length, void *_Nullable userdata)
 {
     Onion_Client *onion_c = (Onion_Client *)object;
 
@@ -1246,7 +1246,7 @@ static int handle_dhtpk_announce(void *_Nonnull object, const uint8_t *_Nonnull 
     return 0;
 }
 
-static int handle_tcp_onion(void *_Nonnull object, const uint8_t *_Nonnull data, uint16_t length, void *_Nonnull userdata)
+static int handle_tcp_onion(void *_Nonnull object, const uint8_t *_Nonnull data, uint16_t length, void *_Nullable userdata)
 {
     if (length == 0) {
         return 1;
