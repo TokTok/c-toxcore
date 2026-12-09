@@ -252,14 +252,14 @@ static void tox_conference_peer_list_changed_handler(Messenger *m, uint32_t conf
 }
 
 static dht_nodes_response_cb tox_dht_nodes_response_handler;
-static void tox_dht_nodes_response_handler(const DHT *dht, const Node_format *node, void *user_data)
+static void tox_dht_nodes_response_handler(const DHT *dht, const uint8_t *responder_public_key, const Node_format *node, void *user_data)
 {
     struct Tox_Userdata *tox_data = (struct Tox_Userdata *)user_data;
 
     Ip_Ntoa ip_str;
     net_ip_ntoa(&node->ip_port.ip, &ip_str);
 
-    tox_events_handle_dht_nodes_response(node->public_key, ip_str.buf, ip_str.length,
+    tox_events_handle_dht_nodes_response(responder_public_key, node->public_key, ip_str.buf, ip_str.length,
                                          net_ntohs(node->ip_port.port), tox_data->state);
 }
 
