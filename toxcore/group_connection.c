@@ -269,6 +269,11 @@ bool gcc_handle_ack(const Logger *log, const Memory *mem, GC_Connection *gconn, 
     return true;
 }
 
+bool gcc_all_acked(const GC_Connection *gconn)
+{
+    return gconn->send_array_start == gcc_get_array_index(gconn->send_message_id);
+}
+
 bool gcc_ip_port_is_set(const GC_Connection *gconn)
 {
     return ipport_isset(&gconn->addr.ip_port);

@@ -210,6 +210,7 @@ typedef enum GC_Conn_State {
     CS_DISCONNECTED = 0x01,  // Not receiving or sending any packets
     CS_CONNECTING   = 0x02,  // Attempting to establish a connection with peers in the group
     CS_CONNECTED    = 0x03,  // Has successfully received a sync response from a peer in the group
+    CS_LEAVING      = 0x04,  // Has left; only waits for the peers to ack our exit message
 } GC_Conn_State;
 
 /** Group privacy states. */
@@ -367,6 +368,7 @@ typedef struct GC_Chat {
     int         friend_connection_id;  // identifier for group's messenger friend connection
 
     bool        flag_exit;  // true if the group will be deleted after the next do_gc() iteration
+    uint64_t    exit_time;  // when we left the group, in CS_LEAVING
 } GC_Chat;
 
 #ifndef MESSENGER_DEFINED
