@@ -249,7 +249,7 @@ protected:
 // also when its oldest entry is in the first slot.
 TEST_F(GroupConnection, SendArrayIsFullWhenOldestEntryIsInFirstSlot)
 {
-    gcc_set_send_message_id(&gconn_, 0);
+    gcc_set_send_message_id(mem_, &gconn_, 0);
 
     const std::uint8_t data[1] = {0};
     for (int i = 0; i < GCC_BUFFER_SIZE - 1; ++i) {
@@ -258,11 +258,24 @@ TEST_F(GroupConnection, SendArrayIsFullWhenOldestEntryIsInFirstSlot)
     EXPECT_EQ(send(data, sizeof(data)), -1);
 }
 
+// A new handshake starts the message ids over. A message the old session never
+// got acked doesn't keep the new session from sending under the same id.
+TEST_F(GroupConnection, NewHandshakeCanReuseTheOldSessionsIds)
+{
+    gcc_set_send_message_id(mem_, &gconn_, 2);
+
+    const std::uint8_t data[1] = {0};
+    ASSERT_EQ(send(data, sizeof(data)), 0);
+
+    gcc_set_send_message_id(mem_, &gconn_, 2);
+    EXPECT_EQ(send(data, sizeof(data)), 0);
+}
+
 // A message whose fragments don't all fit gives their ids back, also once the
 // ids no longer fit in 16 bits.
 TEST_F(GroupConnection, FragmentsThatDontFitGiveBackTheirIds)
 {
-    gcc_set_send_message_id(&gconn_, UINT16_MAX + 10);
+    gcc_set_send_message_id(mem_, &gconn_, UINT16_MAX + 10);
 
     // Two slots stay free, for the first two fragments.
     const std::uint8_t data[1] = {0};

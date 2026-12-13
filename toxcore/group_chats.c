@@ -5659,9 +5659,9 @@ static bool send_gc_handshake_packet(const GC_Chat *chat, GC_Connection *gconn, 
     }
 
     if (gconn->is_pending_handshake_response) {
-        gcc_set_send_message_id(gconn, 3);  // handshake response is always second packet
+        gcc_set_send_message_id(chat->mem, gconn, 3);  // handshake response is always second packet
     }  else {
-        gcc_set_send_message_id(gconn, 2);  // handshake request is always first packet
+        gcc_set_send_message_id(chat->mem, gconn, 2);  // handshake request is always first packet
     }
 
     return true;
@@ -6888,7 +6888,7 @@ int peer_add(GC_Chat *chat, const IP_Port *ipp, const uint8_t *public_key)
 
     const uint64_t tm = mono_time_get(chat->mono_time);
 
-    gcc_set_send_message_id(gconn, 1);
+    gcc_set_send_message_id(chat->mem, gconn, 1);
     gconn->public_key_hash = gc_get_pk_jenkins_hash(public_key);
     gconn->last_received_packet_time = tm;
     gconn->last_key_rotation = tm;

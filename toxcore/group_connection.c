@@ -72,8 +72,12 @@ uint16_t gcc_get_array_index(uint64_t message_id)
     return message_id % GCC_BUFFER_SIZE;
 }
 
-void gcc_set_send_message_id(GC_Connection *gconn, uint64_t id)
+void gcc_set_send_message_id(const Memory *mem, GC_Connection *gconn, uint64_t id)
 {
+    for (uint16_t i = 0; i < GCC_BUFFER_SIZE; ++i) {
+        clear_array_entry(mem, &gconn->send_array[i]);
+    }
+
     gconn->send_message_id = id;
     gconn->send_array_start = id % GCC_BUFFER_SIZE;
 }
