@@ -45,3 +45,16 @@ jobs:
           tags: toxchat/c-toxcore:coverage
           cache-from: type=registry,ref=toxchat/c-toxcore:coverage
           cache-to: type=inline
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - uses: cachix/install-nix-action@v31
+      - uses: cachix/cachix-action@v17
+        with:
+          name: toktok
+          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
+      - run: nix-build --no-out-link other/android -A toxcore
