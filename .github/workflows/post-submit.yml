@@ -50,7 +50,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: cachix/install-nix-action@v31
       - uses: cachix/cachix-action@v17
         with:
           name: toktok
+          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
+          # The Android SDK licence doesn't allow us to upload it. We push
+          # toxcore ourselves in the next step.
+          skipPush: true
+      - run: |
+          toxcore=$(nix-build --no-out-link other/android -A toxcore)
+          cachix push toktok "$toxcore"
