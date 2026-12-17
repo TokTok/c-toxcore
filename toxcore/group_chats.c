@@ -7909,7 +7909,7 @@ int gc_group_join(GC_Session *c, const uint8_t *chat_id, const uint8_t *nick, si
     // If we're already in the group we try to reconnect to it
     if (existing_group != nullptr) {
         const int ret = gc_rejoin_group(c, existing_group, passwd, passwd_len);
-        return ret != 0 ? -6 : ret;
+        return ret != 0 ? -6 : existing_group->group_number;
     }
 
     delete_left_group(c, chat_id);

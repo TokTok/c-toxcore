@@ -82,6 +82,19 @@ static void script(ToxNode *self, void *ctx)
         ck_assert_int_eq(err_by_id, TOX_ERR_GROUP_BY_ID_OK);
     }
 
+    {
+        // Rejoining an existing group by chat ID must return its group number, not 0.
+        Tox_Err_Group_Disconnect err_disc;
+        ck_assert(tox_group_disconnect(tox, group2, &err_disc));
+        ck_assert_int_eq(err_disc, TOX_ERR_GROUP_DISCONNECT_OK);
+
+        Tox_Err_Group_Join err_join;
+        const Tox_Group_Number rejoined = tox_group_join(
+                                              tox, chat_id2, (const uint8_t *)PEER_NICK, PEER_NICK_LEN, nullptr, 0, &err_join);
+        ck_assert_int_eq(err_join, TOX_ERR_GROUP_JOIN_OK);
+        ck_assert_uint_eq(rejoined, group2);
+    }
+
     Tox_Err_Group_Leave err_leave;
     ck_assert(tox_group_leave(tox, state->group_number, nullptr, 0, &err_leave));
     ck_assert_int_eq(err_leave, TOX_ERR_GROUP_LEAVE_OK);
