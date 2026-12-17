@@ -262,10 +262,10 @@ void tox_options_default(Tox_Options *options)
 
 void tox_options_copy(Tox_Options *dest, const Tox_Options *src)
 {
-    if (dest != nullptr && src != nullptr) {
-        // Clear dest's owned pointers before copying src's members
-        dest->owned_proxy_host = nullptr;
-        dest->owned_savedata_data = nullptr;
+    if (dest != nullptr && src != nullptr && dest != src) {
+        // Free dest's owned data before copying src's members
+        free(dest->owned_proxy_host);
+        free(dest->owned_savedata_data);
 
         // Copy all non-owned members
         *dest = *src;

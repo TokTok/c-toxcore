@@ -12,7 +12,7 @@
 #include "crypto_core.h"
 #include "events/events_alloc.h"
 #include "mem.h"
-#include "tox_event.h"
+#include "tox_event_struct.h"
 #include "tox_private.h"
 
 namespace {
