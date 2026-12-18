@@ -592,7 +592,7 @@ static void os_ev_kill(Ev *_Nullable ev)
         return;
     }
 
-    OS_Ev *os_ev = (OS_Ev *)ev->user_data;
+    OS_Ev *os_ev = (OS_Ev *)ev->self;
     const Memory *mem = os_ev->mem;
 
 #ifdef EV_USE_EPOLL
@@ -666,7 +666,7 @@ Ev *os_event_new(const Memory *mem, const Logger *log)
     }
 
     ev->funcs = &os_ev_funcs;
-    ev->user_data = os_ev;
+    ev->self = os_ev;
 
     LOGGER_DEBUG(log, "Created new os_event loop");
 

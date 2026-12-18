@@ -3480,7 +3480,8 @@ Messenger *new_messenger(Mono_Time *mono_time, const Memory *mem, const Memory *
     }
     m->tcp_np = tcp_np;
 
-    Net_Crypto *net_crypto = new_net_crypto(m->log, m->mem, m->rng, m->ns, m->mono_time, m->net, m->dht, &m_dht_funcs, &options->proxy_info, m->tcp_np);
+    const Net_Crypto_DHT nc_dht = {&m_dht_funcs, m->dht};
+    Net_Crypto *net_crypto = new_net_crypto(m->log, m->mem, m->rng, m->ns, m->mono_time, m->net, &nc_dht, &options->proxy_info, m->tcp_np);
 
     if (net_crypto == nullptr) {
         LOGGER_WARNING(m->log, "net_crypto initialisation failed");

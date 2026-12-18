@@ -42,7 +42,7 @@ typedef struct Random_Funcs {
  */
 typedef struct Random {
     const Random_Funcs *_Nonnull funcs;
-    void *_Nullable user_data;
+    void *_Nullable self;
 } Random;
 
 void rng_bytes(const Random *_Nonnull rng, uint8_t *_Nonnull bytes, uint32_t length);

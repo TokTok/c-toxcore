@@ -111,7 +111,7 @@ typedef struct Ev_Funcs {
  */
 struct Ev {
     const Ev_Funcs *_Nonnull funcs;
-    void *_Nullable user_data;
+    void *_Nullable self;
 };
 
 /**

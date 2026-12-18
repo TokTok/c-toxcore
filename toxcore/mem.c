@@ -11,13 +11,13 @@
 
 void *mem_balloc(const Memory *mem, uint32_t size)
 {
-    void *const ptr = mem->funcs->malloc_callback(mem->user_data, size);
+    void *const ptr = mem->funcs->malloc_callback(mem->self, size);
     return ptr;
 }
 
 void *mem_brealloc(const Memory *mem, void *ptr, uint32_t size)
 {
-    void *const new_ptr = mem->funcs->realloc_callback(mem->user_data, ptr, size);
+    void *const new_ptr = mem->funcs->realloc_callback(mem->self, ptr, size);
     return new_ptr;
 }
 
@@ -56,6 +56,6 @@ void *mem_vrealloc(const Memory *mem, void *ptr, uint32_t nmemb, uint32_t size)
 
 void mem_delete(const Memory *mem, void *ptr)
 {
-    mem->funcs->dealloc_callback(mem->user_data, ptr);
+    mem->funcs->dealloc_callback(mem->self, ptr);
 }
 

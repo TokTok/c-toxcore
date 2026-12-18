@@ -11,19 +11,19 @@
 bool ev_add(Ev *ev, Socket sock, Ev_Events events, void *data)
 {
     assert(ev != nullptr);
-    return ev->funcs->add_callback(ev->user_data, sock, events, data);
+    return ev->funcs->add_callback(ev->self, sock, events, data);
 }
 
 bool ev_mod(Ev *ev, Socket sock, Ev_Events events, void *data)
 {
     assert(ev != nullptr);
-    return ev->funcs->mod_callback(ev->user_data, sock, events, data);
+    return ev->funcs->mod_callback(ev->self, sock, events, data);
 }
 
 bool ev_del(Ev *ev, Socket sock)
 {
     assert(ev != nullptr);
-    return ev->funcs->del_callback(ev->user_data, sock);
+    return ev->funcs->del_callback(ev->self, sock);
 }
 
 int32_t ev_run(Ev *ev, Ev_Result *results, uint32_t max_results, int32_t timeout_ms)
@@ -34,7 +34,7 @@ int32_t ev_run(Ev *ev, Ev_Result *results, uint32_t max_results, int32_t timeout
         return 0;
     }
 
-    return ev->funcs->run_callback(ev->user_data, results, max_results, timeout_ms);
+    return ev->funcs->run_callback(ev->self, results, max_results, timeout_ms);
 }
 
 void ev_kill(Ev *ev)

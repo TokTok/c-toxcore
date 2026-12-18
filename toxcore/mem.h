@@ -45,7 +45,7 @@ typedef struct Memory_Funcs {
 
 typedef struct Memory {
     const Memory_Funcs *_Nonnull funcs;
-    void *_Nullable user_data;
+    void *_Nullable self;
 } Memory;
 
 /**

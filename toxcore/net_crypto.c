@@ -139,8 +139,7 @@ struct Net_Crypto {
     const Network *_Nonnull ns;
     Networking_Core *_Nonnull net;
 
-    void *_Nonnull dht;
-    const Net_Crypto_DHT_Funcs *_Nonnull dht_funcs;
+    Net_Crypto_DHT dht;
 
     TCP_Connections *_Nonnull tcp_c;
 
@@ -229,7 +228,7 @@ static int create_cookie_request(const Net_Crypto *_Nonnull c, uint8_t *_Nonnull
     memcpy(plain, c->self_public_key, CRYPTO_PUBLIC_KEY_SIZE);
     memzero(plain + CRYPTO_PUBLIC_KEY_SIZE, CRYPTO_PUBLIC_KEY_SIZE);
     memcpy(plain + (CRYPTO_PUBLIC_KEY_SIZE * 2), &number, sizeof(uint64_t));
-    const uint8_t *tmp_shared_key = c->dht_funcs->get_shared_key_sent(c->dht, dht_public_key);
+    const uint8_t *tmp_shared_key = c->dht.funcs->get_shared_key_sent(c->dht.obj, dht_public_key);
     if (tmp_shared_key == nullptr) {
         LOGGER_ERROR(c->log, "Failed to get shared key for cookie request");
         return -1;
@@ -238,7 +237,7 @@ static int create_cookie_request(const Net_Crypto *_Nonnull c, uint8_t *_Nonnull
     uint8_t nonce[CRYPTO_NONCE_SIZE];
     random_nonce(c->rng, nonce);
     packet[0] = NET_PACKET_COOKIE_REQUEST;
-    memcpy(packet + 1, c->dht_funcs->get_self_public_key(c->dht), CRYPTO_PUBLIC_KEY_SIZE);
+    memcpy(packet + 1, c->dht.funcs->get_self_public_key(c->dht.obj), CRYPTO_PUBLIC_KEY_SIZE);
     memcpy(packet + 1 + CRYPTO_PUBLIC_KEY_SIZE, nonce, CRYPTO_NONCE_SIZE);
     const int len = encrypt_data_symmetric(c->mem, shared_key, nonce, plain, sizeof(plain),
                                            packet + 1 + CRYPTO_PUBLIC_KEY_SIZE + CRYPTO_NONCE_SIZE);
@@ -345,7 +344,7 @@ static int handle_cookie_request(const Net_Crypto *_Nonnull c, uint8_t *_Nonnull
     }
 
     memcpy(dht_public_key, packet + 1, CRYPTO_PUBLIC_KEY_SIZE);
-    const uint8_t *tmp_shared_key = c->dht_funcs->get_shared_key_sent(c->dht, dht_public_key);
+    const uint8_t *tmp_shared_key = c->dht.funcs->get_shared_key_sent(c->dht.obj, dht_public_key);
     if (tmp_shared_key == nullptr) {
         LOGGER_ERROR(c->log, "Failed to get shared key for cookie response");
         return -1;
@@ -2976,9 +2975,10 @@ void load_secret_key(Net_Crypto *c, const uint8_t *sk)
  * Sets all the global connection variables to their default values.
  */
 Net_Crypto *new_net_crypto(const Logger *log, const Memory *mem, const Random *rng, const Network *ns,
-                           Mono_Time *mono_time, Networking_Core *net, void *dht, const Net_Crypto_DHT_Funcs *dht_funcs, const TCP_Proxy_Info *proxy_info, Net_Profile *tcp_np)
+                           Mono_Time *mono_time, Networking_Core *net, const Net_Crypto_DHT *dht, const TCP_Proxy_Info *proxy_info, Net_Profile *tcp_np)
 {
-    if (dht == nullptr || dht_funcs == nullptr || dht_funcs->get_shared_key_sent == nullptr || dht_funcs->get_self_public_key == nullptr || dht_funcs->get_self_secret_key == nullptr) {
+    if (dht == nullptr || dht->obj == nullptr || dht->funcs == nullptr || dht->funcs->get_shared_key_sent == nullptr || dht->funcs->get_self_public_key == nullptr
+            || dht->funcs->get_self_secret_key == nullptr) {
         return nullptr;
     }
 
@@ -2995,10 +2995,9 @@ Net_Crypto *new_net_crypto(const Logger *log, const Memory *mem, const Random *r
     temp->ns = ns;
     temp->net = net;
 
-    temp->dht = dht;
-    temp->dht_funcs = dht_funcs;
+    temp->dht = *dht;
 
-    TCP_Connections *const tcp_c = new_tcp_connections(log, mem, rng, ns, mono_time, dht_funcs->get_self_secret_key(dht), proxy_info, tcp_np);
+    TCP_Connections *const tcp_c = new_tcp_connections(log, mem, rng, ns, mono_time, dht->funcs->get_self_secret_key(dht->obj), proxy_info, tcp_np);
 
     if (tcp_c == nullptr) {
         mem_delete(mem, temp);
