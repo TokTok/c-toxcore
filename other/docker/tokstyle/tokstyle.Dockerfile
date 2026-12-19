@@ -32,8 +32,7 @@ RUN /bin/check-cimple $(find /src/workspace/c-toxcore -name "*.[ch]" \
  -Wno-callback-names \
  -Wno-callgraph \
  -Wno-enum-from-int \
- -Wno-nullability \
- -Wno-type-check
+ -Wno-nullability
 RUN /bin/check-c $(find /src/workspace/c-toxcore -name "*.c" \
  -and -not -wholename "*/auto_tests/*" \
  -and -not -wholename "*/other/*" \
