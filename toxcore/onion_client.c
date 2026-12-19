@@ -2140,6 +2140,17 @@ static void reset_friend_run_counts(Onion_Client *_Nonnull onion_c)
 #define ONION_CONNECTION_SECONDS 3
 #define ONION_CONNECTED_TIMEOUT 10
 
+/** @brief Check whether the onion paths get answers.
+ *
+ * Friend searches need this, but not an announcement of our own, so they can
+ * start before we are online.
+ */
+static bool onion_paths_work(const Onion_Client *_Nonnull onion_c)
+{
+    return onion_c->path_nodes_index != 0
+           && !mono_time_is_timeout(onion_c->mono_time, onion_c->last_packet_recv, ONION_OFFLINE_TIMEOUT);
+}
+
 Onion_Connection_Status onion_connection_status(const Onion_Client *onion_c)
 {
     if (onion_c->onion_connected >= ONION_CONNECTION_SECONDS) {
@@ -2186,7 +2197,7 @@ void do_onion_client(Onion_Client *onion_c)
         set_tcp_onion_status(nc_get_tcp_c(onion_c->c), !onion_c->udp_connected);
     }
 
-    if (onion_connection_status(onion_c) != ONION_CONNECTION_STATUS_NONE) {
+    if (onion_paths_work(onion_c)) {
         for (uint32_t i = 0; i < onion_c->num_friends; ++i) {
             do_friend(onion_c, i);
         }
