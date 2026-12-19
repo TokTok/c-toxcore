@@ -33,6 +33,7 @@
 namespace {
 
 constexpr uint8_t kGhRequest = 0x00;
+constexpr uint8_t kGhResponse = 0x01;
 constexpr uint8_t kHsInviteRequest = 0x00;
 constexpr uint8_t kHjPublic = 0x00;
 
@@ -75,8 +76,8 @@ protected:
 
     void TearDown() override { tox_kill(tox_); }
 
-    void send_request(const Extended_Public_Key &joiner_pk, const Extended_Secret_Key &joiner_sk,
-        const uint8_t *sig_pk)
+    void send_handshake(const uint8_t group_hs_type, const Extended_Public_Key &joiner_pk,
+        const Extended_Secret_Key &joiner_sk, const uint8_t *sig_pk)
     {
         uint8_t session_pk[ENC_PUBLIC_KEY_SIZE];
         uint8_t session_sk[CRYPTO_SECRET_KEY_SIZE];
@@ -85,7 +86,7 @@ protected:
         // Without a TCP relay, the UDP source address is enough.
         uint8_t plain[1 + ENC_PUBLIC_KEY_SIZE + SIG_PUBLIC_KEY_SIZE + 1 + 1];
         size_t n = 0;
-        plain[n++] = kGhRequest;
+        plain[n++] = group_hs_type;
         memcpy(plain + n, session_pk, ENC_PUBLIC_KEY_SIZE);
         n += ENC_PUBLIC_KEY_SIZE;
         memcpy(plain + n, sig_pk, SIG_PUBLIC_KEY_SIZE);
@@ -130,7 +131,7 @@ TEST_F(GroupHandshake, FloodDoesNotAddUnboundedPeers)
         Extended_Public_Key joiner_pk;
         Extended_Secret_Key joiner_sk;
         ASSERT_TRUE(create_extended_keypair(&joiner_pk, &joiner_sk, rng()));
-        send_request(joiner_pk, joiner_sk, joiner_pk.sig);
+        send_handshake(kGhRequest, joiner_pk, joiner_sk, joiner_pk.sig);
 
         if (i % 16 == 15) {
             tox_iterate(tox_, nullptr);
@@ -163,7 +164,7 @@ TEST_F(GroupHandshake, AddsANewPeer)
     Extended_Public_Key joiner_pk;
     Extended_Secret_Key joiner_sk;
     ASSERT_TRUE(create_extended_keypair(&joiner_pk, &joiner_sk, rng()));
-    send_request(joiner_pk, joiner_sk, joiner_pk.sig);
+    send_handshake(kGhRequest, joiner_pk, joiner_sk, joiner_pk.sig);
 
     for (int i = 0; i < 5; ++i) {
         tox_iterate(tox_, nullptr);
@@ -182,13 +183,109 @@ TEST_F(GroupHandshake, DropsANewPeerWithTheWrongSignatureKey)
     Extended_Public_Key other_pk;
     Extended_Secret_Key other_sk;
     ASSERT_TRUE(create_extended_keypair(&other_pk, &other_sk, rng()));
-    send_request(joiner_pk, joiner_sk, other_pk.sig);
+    send_handshake(kGhRequest, joiner_pk, joiner_sk, other_pk.sig);
 
     for (int i = 0; i < 5; ++i) {
         tox_iterate(tox_, nullptr);
     }
 
     EXPECT_EQ(chat_->numpeers, peers_before);
+}
+
+TEST_F(GroupHandshake, AcceptsAResponseFromAPeerWeAdded)
+{
+    Extended_Public_Key peer_pk;
+    Extended_Secret_Key peer_sk;
+    ASSERT_TRUE(create_extended_keypair(&peer_pk, &peer_sk, rng()));
+    const int peer_number = peer_add(chat_, &sender_, peer_pk.enc);
+    ASSERT_GE(peer_number, 0);
+
+    send_handshake(kGhResponse, peer_pk, peer_sk, peer_pk.sig);
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+    ASSERT_NE(gconn, nullptr);
+    EXPECT_TRUE(gconn->handshaked);
+}
+
+TEST_F(GroupHandshake, DropsAResponseWithTheWrongSignatureKey)
+{
+    Extended_Public_Key peer_pk;
+    Extended_Secret_Key peer_sk;
+    ASSERT_TRUE(create_extended_keypair(&peer_pk, &peer_sk, rng()));
+    const int peer_number = peer_add(chat_, &sender_, peer_pk.enc);
+    ASSERT_GE(peer_number, 0);
+
+    Extended_Public_Key other_pk;
+    Extended_Secret_Key other_sk;
+    ASSERT_TRUE(create_extended_keypair(&other_pk, &other_sk, rng()));
+
+    send_handshake(kGhResponse, peer_pk, peer_sk, other_pk.sig);
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+    ASSERT_NE(gconn, nullptr);
+    EXPECT_FALSE(gconn->handshaked);
+}
+
+TEST_F(GroupHandshake, DropsPeerDiscoveredViaAnnounce)
+{
+    // setup moderator alice
+    Extended_Public_Key alice_pk;
+    Extended_Secret_Key alice_sk;
+    ASSERT_TRUE(create_extended_keypair(&alice_pk, &alice_sk, rng()));
+    send_handshake(kGhRequest, alice_pk, alice_sk, alice_pk.sig);
+
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    const int alice_number = get_peer_number_of_enc_pk(chat_, alice_pk.enc, false);
+    ASSERT_GT(alice_number, 0);
+    GC_Connection *alice_conn = get_gc_connection(chat_, alice_number);
+    ASSERT_NE(alice_conn, nullptr);
+    alice_conn->confirmed = true;
+    alice_conn->handshaked = true;
+    const GC_Peer_Id alice_id = chat_->group[alice_number].peer_id;
+    ASSERT_EQ(gc_set_peer_role(tox_->m, chat_->group_number, alice_id, GR_MODERATOR), 0);
+
+    // mallory is discovered via announce
+    Extended_Public_Key mallory_pk;
+    Extended_Secret_Key mallory_sk;
+    ASSERT_TRUE(create_extended_keypair(&mallory_pk, &mallory_sk, rng()));
+
+    GC_Announce announce{};
+    memcpy(announce.peer_public_key, mallory_pk.enc, ENC_PUBLIC_KEY_SIZE);
+    announce.ip_port_is_set = true;
+    announce.ip_port.ip.type = IP_TYPE_V4;
+    announce.ip_port.ip.value.v4.uint32 = net_htonl(0x0a000002);
+    announce.ip_port.port = net_htons(33446);
+
+    ASSERT_EQ(gc_add_peers_from_announces(chat_, &announce, 1), 1);
+
+    const int mallory_number = get_peer_number_of_enc_pk(chat_, mallory_pk.enc, false);
+    ASSERT_GT(mallory_number, 0);
+
+    // the host sends a handshake request to mallory
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    // mallory wrongly responds with alice's sig key
+    send_handshake(kGhResponse, mallory_pk, mallory_sk, alice_pk.sig);
+
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    // mallory's sig key doesnt match its encryption key
+    GC_Connection *mallory_conn = get_gc_connection(chat_, mallory_number);
+    ASSERT_NE(mallory_conn, nullptr);
+    EXPECT_FALSE(mallory_conn->handshaked);
 }
 
 class GroupInviteAccepted : public ::testing::Test {
