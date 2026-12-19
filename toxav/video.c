@@ -90,7 +90,11 @@ static vpx_codec_iface_t *_Nonnull video_codec_encoder_interface(void)
 
 #define VPX_MAX_DIST_START 40
 
-#define VPX_MAX_ENCODER_THREADS 4
+/**
+ * Extra threads cost more CPU time than they save. The caller of `vc_encode`
+ * spins in libvpx until every row is encoded.
+ */
+#define VPX_MAX_ENCODER_THREADS 1
 #define VPX_MAX_DECODER_THREADS 4
 #define VIDEO_VP8_DECODER_POST_PROCESSING_ENABLED 0
 

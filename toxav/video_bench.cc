@@ -107,6 +107,8 @@ BENCHMARK_DEFINE_F(VideoBench, EncodeSequence)(benchmark::State &state)
 }
 
 BENCHMARK_REGISTER_F(VideoBench, EncodeSequence)
+    ->MeasureProcessCPUTime()
+    ->UseRealTime()
     ->Args({320, 240})
     ->Args({640, 480})
     ->Args({1280, 720})
