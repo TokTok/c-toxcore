@@ -353,6 +353,9 @@ static int tcp_relay_node_callback(void *_Nonnull object, uint32_t number, const
         return friend_add_tcp_relay(fr_c, number, ip_port, public_key);
     }
 
+    // Save the relay for the connection, which starts on the next iteration.
+    // The friend sends the relays again only 30 seconds later.
+    friend_add_tcp_relay(fr_c, number, ip_port, public_key);
     return add_tcp_relay(fr_c->net_crypto, ip_port, public_key);
 }
 
