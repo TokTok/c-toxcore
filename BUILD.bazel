@@ -6,6 +6,7 @@ project(license = "gpl3-https")
 genrule(
     name = "public_headers",
     srcs = [
+        "//c-toxcore/toxav:tox_av.h",
         "//c-toxcore/toxav:toxav.h",
         "//c-toxcore/toxcore:tox.h",
         "//c-toxcore/toxcore:tox_attributes.h",
@@ -18,6 +19,7 @@ genrule(
         "//c-toxcore/toxencryptsave:toxencryptsave.h",
     ],
     outs = [
+        "tox/tox_av.h",
         "tox/toxav.h",
         "tox/tox.h",
         "tox/tox_attributes.h",
@@ -30,6 +32,7 @@ genrule(
         "tox/toxencryptsave.h",
     ],
     cmd = """
+        cp $(execpath //c-toxcore/toxav:tox_av.h) $(GENDIR)/c-toxcore/tox/tox_av.h
         cp $(execpath //c-toxcore/toxav:toxav.h) $(GENDIR)/c-toxcore/tox/toxav.h
         cp $(execpath //c-toxcore/toxcore:tox.h) $(GENDIR)/c-toxcore/tox/tox.h
         cp $(execpath //c-toxcore/toxcore:tox_attributes.h) $(GENDIR)/c-toxcore/tox/tox_attributes.h
