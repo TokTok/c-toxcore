@@ -128,6 +128,8 @@ typedef struct Packet_Handler {
 struct Networking_Core {
     const Logger *_Nonnull log;
     const Memory *_Nonnull mem;
+    Ev *_Nonnull ev;
+    Ev_Watch *_Nullable watch;
     Packet_Handler packethandlers[256];
     const Network *_Nonnull ns;
 
@@ -200,13 +202,18 @@ int net_send_packet(const Networking_Core *net, const IP_Port *ip_port, Net_Pack
     if (ipp_copy.ip.type == IP_TYPE_UNSPEC) {
         // TODO(iphydf): Make this an error. Currently this fails sometimes when
         // called from DHT.c:do_ping_and_sendnode_requests.
+        LOGGER_WARNING(net->log, "Failed to send packet because the target address family is unspecified (length %u).",
+                       packet.length);
         return -1;
     }
 
     if (net->type == IP_TYPE_UNSPEC) { /* Socket not initialized */
         // TODO(iphydf): Make this an error. Currently, the onion client calls
         // this via DHT nodes requests.
-        LOGGER_WARNING(net->log, "attempted to send message of length %u on uninitialised socket", packet.length);
+        const uint8_t packet_id = packet.length > 0 && packet.data != nullptr ? packet.data[0] : 0;
+        Ip_Ntoa ip_str;
+        LOGGER_WARNING(net->log, "Failed to send packet of type 0x%02x and length %u to %s:%u: UDP is disabled.",
+                       packet_id, packet.length, net_ip_ntoa(&ip_port->ip, &ip_str), net_ntohs(ip_port->port));
         return -1;
     }
 
@@ -339,7 +346,7 @@ void networking_poll(const Networking_Core *net, void *userdata)
  * If error is non NULL it is set to 0 if no issues, 1 if socket related error, 2 if other.
  */
 Networking_Core *new_networking_ex(
-    const Logger *log, const Memory *mem, const Network *ns, const IP *ip,
+    const Logger *log, const Memory *mem, const Network *ns, Ev *ev, const IP *ip,
     uint16_t port_from, uint16_t port_to, unsigned int *error)
 {
     /* If both from and to are 0, use default port range
@@ -362,6 +369,9 @@ Networking_Core *new_networking_ex(
     if (error != nullptr) {
         *error = 2;
     }
+
+    Ip_Ntoa ip_str;
+    LOGGER_DEBUG(log, "Creating networking core for address %s.", net_ip_ntoa(ip, &ip_str));
 
     /* maybe check for invalid IPs like 224+.x.y.z? if there is any IP set ever */
     if (ip->type != IP_TYPE_V4 && ip->type != IP_TYPE_V6) {
@@ -386,6 +396,7 @@ Networking_Core *new_networking_ex(
     temp->ns = ns;
     temp->log = log;
     temp->mem = mem;
+    temp->ev = ev;
     temp->type = ip->type;
     temp->port = 0;
 
@@ -500,7 +511,6 @@ Networking_Core *new_networking_ex(
         if (res == 0) {
             temp->port = *portptr;
 
-            Ip_Ntoa ip_str;
             LOGGER_DEBUG(log, "Bound successfully to %s:%u", net_ip_ntoa(ip, &ip_str),
                          net_ntohs(temp->port));
 
@@ -509,6 +519,14 @@ Networking_Core *new_networking_ex(
              * errno isn't cleared here */
             if (tries > 0) {
                 net_clear_error();
+            }
+
+            temp->watch = ev_add(ev, temp->sock, EV_READ, nullptr, nullptr, 0);
+
+            if (temp->watch == nullptr) {
+                LOGGER_ERROR(log, "failed to watch the UDP socket");
+                kill_networking(temp);
+                return nullptr;
             }
 
             if (error != nullptr) {
@@ -527,7 +545,6 @@ Networking_Core *new_networking_ex(
         *portptr = net_htons(port_to_try);
     }
 
-    Ip_Ntoa ip_str;
     const int neterror = net_error();
     Net_Strerror error_str;
     LOGGER_ERROR(log, "failed to bind socket: %d, %s IP: %s port_from: %u port_to: %u",
@@ -541,8 +558,9 @@ Networking_Core *new_networking_ex(
     return nullptr;
 }
 
-Networking_Core *new_networking_no_udp(const Logger *log, const Memory *mem, const Network *ns)
+Networking_Core *new_networking_no_udp(const Logger *log, const Memory *mem, const Network *ns, Ev *ev)
 {
+    LOGGER_DEBUG(log, "Creating networking core with UDP disabled.");
     /* this is the easiest way to completely disable UDP without changing too much code. */
     Networking_Core *net = (Networking_Core *)mem_alloc(mem, sizeof(Networking_Core));
 
@@ -553,6 +571,11 @@ Networking_Core *new_networking_no_udp(const Logger *log, const Memory *mem, con
     net->ns = ns;
     net->log = log;
     net->mem = mem;
+    net->ev = ev;
+    net->type = IP_TYPE_UNSPEC;
+    net->port = 0;
+    net->sock = net_invalid_socket();
+    net->udp_net_profile = nullptr;
 
     return net;
 }
@@ -566,6 +589,7 @@ void kill_networking(Networking_Core *net)
 
     if (net->type != IP_TYPE_UNSPEC) {
         /* Socket is initialized, so we close it. */
+        ev_del(net->ev, net->watch);
         kill_sock(net->ns, net->sock);
     }
 
