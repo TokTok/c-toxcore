@@ -546,7 +546,8 @@ static void iterate_common(ToxAV *_Nonnull av, bool audio)
             if ((i->msi_call->self_capabilities & MSI_CAP_R_VIDEO) != 0 &&
                     (i->msi_call->peer_capabilities & MSI_CAP_S_VIDEO) != 0) {
                 pthread_mutex_lock(vc_get_queue_mutex(i->video));
-                frame_time = min_s32(vc_get_lcfd(i->video), frame_time);
+                // Don't wait if there is another frame to decode.
+                frame_time = vc_has_frame(i->video) ? 0 : min_s32(vc_get_lcfd(i->video), frame_time);
                 pthread_mutex_unlock(vc_get_queue_mutex(i->video));
             }
         }

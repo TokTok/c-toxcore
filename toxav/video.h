@@ -40,6 +40,8 @@ int vc_encode(VCSession *_Nonnull vc, uint16_t width, uint16_t height, const uin
 
 int vc_get_cx_data(VCSession *_Nonnull vc, uint8_t *_Nonnull *_Nonnull data, uint32_t *_Nonnull size, bool *_Nonnull is_keyframe);
 uint32_t vc_get_lcfd(const VCSession *_Nonnull vc);
+/** Returns true if there are frames that we haven't decoded yet. */
+bool vc_has_frame(const VCSession *_Nonnull vc);
 pthread_mutex_t *_Nonnull vc_get_queue_mutex(VCSession *_Nonnull vc);
 void vc_increment_frame_counter(VCSession *_Nonnull vc);
 

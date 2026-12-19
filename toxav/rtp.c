@@ -158,6 +158,11 @@ uint16_t rtp_message_sequnum(const RTPMessage *msg)
     return msg->header.sequnum;
 }
 
+uint32_t rtp_message_timestamp(const RTPMessage *msg)
+{
+    return msg->header.timestamp;
+}
+
 uint64_t rtp_message_flags(const RTPMessage *msg)
 {
     return msg->header.flags;
