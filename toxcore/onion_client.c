@@ -864,6 +864,18 @@ static int client_add_to_list(Onion_Client *_Nonnull onion_c, uint32_t num, cons
     }
 
     node_list[index].path_used = path_used;
+
+    // Send the first ping ID from a new node back at once. It then stores us
+    // in one round trip. Later ones wait for the interval, or a node that never
+    // stores us could keep us sending.
+    if (num == 0 && !stored && is_stored == 0
+            && client_send_announce_request(onion_c, 0, &node_list[index].ip_port, node_list[index].public_key,
+                                            node_list[index].ping_id, path_used) == 0) {
+        node_list[index].last_pinged = mono_time_get(onion_c->mono_time);
+        ++node_list[index].pings_since_last_response;
+        onion_c->last_announce = mono_time_get(onion_c->mono_time);
+    }
+
     return 0;
 }
 
