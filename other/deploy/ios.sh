@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
 TARGET="$1"
 
-if [ -n "${CI-}" ]; then
+if [ "${CI-}" != "" ]; then
   brew install bash coreutils ninja yasm
 fi
 
@@ -24,7 +24,7 @@ if [ "$SYSTEM" = "ios" ]; then
 elif [ "$SYSTEM" = "iphonesimulator" ]; then
   XC_SDK="iphonesimulator"
   TARGET_IPHONE_SIMULATOR=ON
-  IOS_FLAGS="-arch $ARCH"
+  IOS_FLAGS="-mios-simulator-version-min=10.0 -arch $ARCH"
 else
   echo "Unexpected system $SYSTEM"
   exit 1
