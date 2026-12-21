@@ -185,6 +185,18 @@ TEST_F(MsiTest, HandleIncomingInvite)
     EXPECT_EQ(mock.last_call->state, MSI_CALL_REQUESTED);
 }
 
+TEST_F(MsiTest, IncomingInviteIgnoresUnknownCapabilities)
+{
+    // Bits 0 and 1 aren't capabilities. As call states, they mean error and finished.
+    const std::uint8_t peer_caps = MSI_CAP_S_AUDIO | MSI_CAP_R_AUDIO;
+    std::uint8_t invite_pkt[] = {1, 1, 0, 3, 1, static_cast<std::uint8_t>(peer_caps | 0xC3), 0};
+
+    msi_handle_packet(session, log, 456, invite_pkt, sizeof(invite_pkt));
+
+    ASSERT_NE(mock.last_call, nullptr);
+    EXPECT_EQ(mock.last_call->peer_capabilities, peer_caps);
+}
+
 TEST_F(MsiTest, Answer)
 {
     // 1. Receive invite first

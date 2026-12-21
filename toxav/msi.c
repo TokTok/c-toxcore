@@ -400,7 +400,8 @@ static const uint8_t *_Nullable msg_parse_one(const Logger *_Nonnull log, MSIMes
                 return nullptr;
             }
 
-            dest->capabilities.value = it[2];
+            /* Ignore bits that aren't capabilities. They would turn into other call states. */
+            dest->capabilities.value = it[2] & (MSI_CAP_S_AUDIO | MSI_CAP_S_VIDEO | MSI_CAP_R_AUDIO | MSI_CAP_R_VIDEO);
             dest->capabilities.exists = true;
             return it + 3;
         }
