@@ -4771,6 +4771,7 @@ const char *_Nonnull tox_err_group_invite_accept_to_string(Tox_Err_Group_Invite_
 /**
  * Accept an invite to a group chat that the client previously received from a
  * friend. The invite is only valid while the inviter is present in the group.
+ * If we're already in the group, this returns its group number.
  *
  * @param invite_data The invite data received from the `group_invite` event.
  * @param length The length of the invite data.
