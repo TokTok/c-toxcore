@@ -199,13 +199,6 @@ static bool crypt_connection_id_is_valid(const Net_Crypto *_Nonnull c, int crypt
 
 /** cookie timeout in seconds */
 #define COOKIE_TIMEOUT 15
-#define COOKIE_DATA_LENGTH (uint16_t)(CRYPTO_PUBLIC_KEY_SIZE * 2)
-#define COOKIE_CONTENTS_LENGTH (uint16_t)(sizeof(uint64_t) + COOKIE_DATA_LENGTH)
-#define COOKIE_LENGTH (uint16_t)(CRYPTO_NONCE_SIZE + COOKIE_CONTENTS_LENGTH + CRYPTO_MAC_SIZE)
-
-#define COOKIE_REQUEST_PLAIN_LENGTH (uint16_t)(COOKIE_DATA_LENGTH + sizeof(uint64_t))
-#define COOKIE_REQUEST_LENGTH (uint16_t)(1 + CRYPTO_PUBLIC_KEY_SIZE + CRYPTO_NONCE_SIZE + COOKIE_REQUEST_PLAIN_LENGTH + CRYPTO_MAC_SIZE)
-#define COOKIE_RESPONSE_LENGTH (uint16_t)(1 + CRYPTO_NONCE_SIZE + COOKIE_LENGTH + sizeof(uint64_t) + CRYPTO_MAC_SIZE)
 
 /** Maximum number of tokens in the bucket for cookie request rate limiting. */
 #define COOKIE_REQUEST_MAX_TOKENS 10
@@ -356,6 +349,11 @@ static int handle_cookie_request(const Net_Crypto *_Nonnull c, uint8_t *_Nonnull
 
 
     if (len != COOKIE_REQUEST_PLAIN_LENGTH) {
+        return -1;
+    }
+
+    // Drop our own cookie request, sent back to us.
+    if (pk_equal(request_plain, c->self_public_key)) {
         return -1;
     }
 
@@ -1449,6 +1447,13 @@ static int create_send_handshake(const Net_Crypto *_Nonnull c, int crypt_connect
     const Crypto_Connection *conn = get_crypto_connection(c, crypt_connection_id);
 
     if (conn == nullptr) {
+        return -1;
+    }
+
+    // Peers never send us our own cookies.
+    uint8_t cookie_plain[COOKIE_DATA_LENGTH];
+
+    if (open_cookie(c->mem, c->mono_time, cookie_plain, cookie, c->secret_symmetric_key) == 0) {
         return -1;
     }
 

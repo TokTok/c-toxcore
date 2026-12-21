@@ -64,6 +64,7 @@ public:
 
     Net_Crypto *_Nonnull get_net_crypto() { return REQUIRE_NOT_NULL(net_crypto_.get()); }
     const std::uint8_t *_Nonnull dht_public_key() const { return dht_wrapper_.dht_public_key(); }
+    const std::uint8_t *_Nonnull dht_secret_key() const { return dht_wrapper_.dht_secret_key(); }
     const std::uint8_t *_Nonnull real_public_key() const
     {
         return nc_get_self_public_key(net_crypto_.get());
@@ -529,6 +530,157 @@ TEST_F(NetCryptoTest, HandleRequestPacketOOB)
 
     // 5. Trigger processing - Expect ASAN/UBSAN failure if vulnerable
     alice.poll();
+}
+
+/** Append a nonce and `plain` encrypted with `shared_key` to `head`. */
+std::vector<std::uint8_t> seal(const Memory *_Nonnull mem, const std::uint8_t *_Nonnull shared_key,
+    std::vector<std::uint8_t> head, const std::vector<std::uint8_t> &plain)
+{
+    std::uint8_t nonce[CRYPTO_NONCE_SIZE] = {};
+    nonce[0] = 1;
+    head.insert(head.end(), nonce, nonce + CRYPTO_NONCE_SIZE);
+    std::vector<std::uint8_t> cipher(plain.size() + CRYPTO_MAC_SIZE);
+    EXPECT_EQ(
+        encrypt_data_symmetric(mem, shared_key, nonce, plain.data(), plain.size(), cipher.data()),
+        static_cast<int>(cipher.size()));
+    head.insert(head.end(), cipher.begin(), cipher.end());
+    return head;
+}
+
+/** Decrypt the `plain_length` bytes after a nonce at `offset` in `packet`. */
+std::vector<std::uint8_t> open(const Memory *_Nonnull mem, const std::uint8_t *_Nonnull shared_key,
+    const std::vector<std::uint8_t> &packet, std::size_t offset, std::size_t plain_length)
+{
+    std::vector<std::uint8_t> plain(plain_length);
+    EXPECT_EQ(packet.size(), offset + CRYPTO_NONCE_SIZE + plain_length + CRYPTO_MAC_SIZE);
+    EXPECT_EQ(
+        decrypt_data_symmetric(mem, shared_key, &packet[offset],
+            &packet[offset + CRYPTO_NONCE_SIZE], plain_length + CRYPTO_MAC_SIZE, plain.data()),
+        static_cast<int>(plain_length));
+    return plain;
+}
+
+TEST_F(NetCryptoTest, HandshakeReflectionIsRejected)
+{
+    NetCryptoNode alice(env, 33445);
+    NetCryptoNode bob(env, 33446);
+
+    // An attacker has Bob's DHT secret key. Bob never gets a packet.
+    std::uint8_t shared_key[CRYPTO_SHARED_KEY_SIZE];
+    encrypt_precompute(alice.dht_public_key(), bob.dht_secret_key(), shared_key);
+    std::vector<std::vector<std::uint8_t>> to_bob;
+    bool reflect = false;
+    env.simulation().net().add_filter([&](tox::test::Packet &p) {
+        if (net_ntohs(p.to.port) != 33446) {
+            return true;
+        }
+        if (!reflect) {
+            to_bob.push_back(p.data);
+            return false;
+        }
+        std::swap(p.from, p.to);
+        return true;
+    });
+    auto step = [&]() {
+        alice.poll();
+        env.advance_time(10);
+    };
+
+    const int alice_conn_id = alice.connect_to(bob);
+    ASSERT_NE(alice_conn_id, -1);
+    for (int i = 0; i < 10 && to_bob.empty(); ++i) {
+        step();
+    }
+    ASSERT_FALSE(to_bob.empty());
+    ASSERT_EQ(to_bob[0][0], NET_PACKET_COOKIE_REQUEST);
+    const std::vector<std::uint8_t> request = open(alice.get_memory(), shared_key, to_bob[0],
+        1 + CRYPTO_PUBLIC_KEY_SIZE, COOKIE_REQUEST_PLAIN_LENGTH);
+    to_bob.clear();
+
+    // Ask Alice for a cookie for Bob.
+    std::vector<std::uint8_t> bob_request(COOKIE_REQUEST_PLAIN_LENGTH);
+    std::memcpy(bob_request.data(), bob.real_public_key(), CRYPTO_PUBLIC_KEY_SIZE);
+    std::vector<std::uint8_t> head = {NET_PACKET_COOKIE_REQUEST};
+    head.insert(head.end(), bob.dht_public_key(), bob.dht_public_key() + CRYPTO_PUBLIC_KEY_SIZE);
+    tox::test::Packet ask{};
+    ask.from = bob.get_ip_port();
+    ask.to = alice.get_ip_port();
+    ask.data = seal(alice.get_memory(), shared_key, head, bob_request);
+    env.simulation().net().send_packet(ask);
+    std::vector<std::uint8_t> cookie;
+    for (int i = 0; i < 10 && cookie.empty(); ++i) {
+        step();
+        for (const auto &packet : to_bob) {
+            if (packet[0] == NET_PACKET_COOKIE_RESPONSE) {
+                const std::vector<std::uint8_t> plain = open(alice.get_memory(), shared_key, packet,
+                    1, COOKIE_LENGTH + sizeof(std::uint64_t));
+                cookie.assign(plain.begin(), plain.begin() + COOKIE_LENGTH);
+            }
+        }
+    }
+    ASSERT_FALSE(cookie.empty());
+
+    // Answer the cookie request of Alice with a cookie that Alice made. From now
+    // on, packets to Bob go back to Alice.
+    std::vector<std::uint8_t> answer = cookie;
+    answer.insert(answer.end(), request.end() - sizeof(std::uint64_t), request.end());
+    tox::test::Packet forged{};
+    forged.from = bob.get_ip_port();
+    forged.to = alice.get_ip_port();
+    forged.data = seal(alice.get_memory(), shared_key, {NET_PACKET_COOKIE_RESPONSE}, answer);
+    reflect = true;
+    env.simulation().net().send_packet(forged);
+    for (int i = 0; i < 300; ++i) {
+        step();
+    }
+
+    EXPECT_FALSE(alice.is_connected(alice_conn_id)) << "Alice took her own handshake for Bob's";
+}
+
+TEST_F(NetCryptoTest, CookieRequestReflectionIsIgnored)
+{
+    NetCryptoNode alice(env, 33445);
+    NetCryptoNode bob(env, 33446);
+
+    std::vector<std::vector<std::uint8_t>> to_bob;
+    env.simulation().net().add_filter([&](tox::test::Packet &p) {
+        if (net_ntohs(p.to.port) != 33446) {
+            return true;
+        }
+        to_bob.push_back(p.data);
+        return false;
+    });
+    auto step = [&]() {
+        alice.poll();
+        env.advance_time(10);
+    };
+
+    ASSERT_NE(alice.connect_to(bob), -1);
+    for (int i = 0; i < 10 && to_bob.empty(); ++i) {
+        step();
+    }
+    ASSERT_FALSE(to_bob.empty());
+    ASSERT_EQ(to_bob[0][0], NET_PACKET_COOKIE_REQUEST);
+
+    // Send Alice the cookie request that she sent, with the DHT key of Bob as
+    // the sender. The shared key is the same both ways, so the request decrypts.
+    tox::test::Packet reflected{};
+    reflected.from = bob.get_ip_port();
+    reflected.to = alice.get_ip_port();
+    reflected.data = {NET_PACKET_COOKIE_REQUEST};
+    reflected.data.insert(
+        reflected.data.end(), bob.dht_public_key(), bob.dht_public_key() + CRYPTO_PUBLIC_KEY_SIZE);
+    reflected.data.insert(
+        reflected.data.end(), to_bob[0].begin() + 1 + CRYPTO_PUBLIC_KEY_SIZE, to_bob[0].end());
+    to_bob.clear();
+    env.simulation().net().send_packet(reflected);
+    for (int i = 0; i < 10; ++i) {
+        step();
+    }
+
+    for (const auto &packet : to_bob) {
+        EXPECT_NE(packet[0], NET_PACKET_COOKIE_RESPONSE) << "Alice answered her own cookie request";
+    }
 }
 
 // Test with Real DHT (but fake network) to ensure integration works
