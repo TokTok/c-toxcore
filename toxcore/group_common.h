@@ -154,6 +154,9 @@ typedef struct GC_Connection {
     uint8_t     pending_handshake_type;
     bool        is_pending_handshake_response;
     bool        is_oob_handshake;
+    bool        requested_handshake;  /* true if we sent this peer a handshake request, or found its announcement */
+    bool        password_verified;  /* true if this peer sent us the group password */
+    bool        invite_request_withheld;  /* true if we send an invite request once we can send the password */
 
     uint64_t    last_key_rotation;  /* the last time we rotated session keys for this peer */
     bool        pending_key_rotation_request;
