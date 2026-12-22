@@ -234,13 +234,6 @@ protected:
         chat_->rng = os_random();
         chat_->mono_time = mono_time_;
 
-        gconn_.send_array = static_cast<GC_Message_Array_Entry *>(
-            mem_valloc(mem_, GCC_BUFFER_SIZE, sizeof(GC_Message_Array_Entry)));
-        gconn_.recv_array = static_cast<GC_Message_Array_Entry *>(
-            mem_valloc(mem_, GCC_BUFFER_SIZE, sizeof(GC_Message_Array_Entry)));
-        ASSERT_NE(gconn_.send_array, nullptr);
-        ASSERT_NE(gconn_.recv_array, nullptr);
-
         gconn_.session_keys
             = static_cast<GC_Session_Keys *>(mem_alloc(mem_, sizeof(GC_Session_Keys)));
         ASSERT_NE(gconn_.session_keys, nullptr);
@@ -264,6 +257,35 @@ protected:
     std::unique_ptr<GC_Chat> chat_ = std::make_unique<GC_Chat>();
     GC_Connection gconn_{};
 };
+
+TEST_F(GroupConnection, HandlesPacketsBeforeItHasMessageArrays)
+{
+    const GC_Session session{};
+
+    EXPECT_TRUE(gcc_handle_ack(log_, mem_, &gconn_, 1));
+    gcc_resend_packets(chat_.get(), &gconn_);
+    gcc_check_recv_array(&session, chat_.get(), &gconn_, 0, nullptr);
+    // The end of a fragmented message we got nothing of.
+    EXPECT_EQ(gcc_handle_packet_fragment(
+                  &session, chat_.get(), 0, &gconn_, nullptr, 0, GP_FRAGMENT, 1, nullptr),
+        -1);
+    EXPECT_EQ(gcc_handle_received_message(
+                  log_, mem_, mono_time_, &gconn_, nullptr, 0, GP_BROADCAST, 1, false),
+        2);
+
+    EXPECT_EQ(gconn_.send_array, nullptr);
+    EXPECT_EQ(gconn_.recv_array, nullptr);
+}
+
+TEST_F(GroupConnection, StoresAMessageThatCameTooEarly)
+{
+    const std::uint8_t data[1] = {0};
+    EXPECT_EQ(gcc_handle_received_message(
+                  log_, mem_, mono_time_, &gconn_, data, sizeof(data), GP_BROADCAST, 2, false),
+        1);
+    ASSERT_NE(gconn_.recv_array, nullptr);
+    EXPECT_EQ(gconn_.recv_array[gcc_get_array_index(2)].message_id, 2);
+}
 
 // The send array keeps one slot free to tell a full array from an empty one,
 // also when its oldest entry is in the first slot.

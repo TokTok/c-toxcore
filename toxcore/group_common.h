@@ -50,6 +50,7 @@ extern "C" {
 #define MAX_GC_PASSWORD_SIZE 32
 #define MAX_GC_SAVED_INVITES 10
 #define MAX_GC_PEERS_DEFAULT 100
+#define MAX_GC_UNCONFIRMED_PEERS 1024
 #define MAX_GC_SAVED_TIMEOUTS 12
 #define GC_MAX_SAVED_PEERS 100
 #define GC_SAVED_PEER_SIZE (ENC_PUBLIC_KEY_SIZE + sizeof(Node_format) + sizeof(IP_Port))
@@ -108,10 +109,10 @@ typedef struct GC_Connection {
     uint64_t send_message_id;   /* message_id of the next message we send to peer */
 
     uint16_t send_array_start;   /* send_array index of oldest item */
-    GC_Message_Array_Entry *_Nullable send_array;
+    GC_Message_Array_Entry *_Nullable send_array;   /* allocated for the first message we send */
 
     uint64_t received_message_id;   /* message_id of peer's last message to us */
-    GC_Message_Array_Entry *_Nullable recv_array;
+    GC_Message_Array_Entry *_Nullable recv_array;   /* allocated for the first message we store */
 
     uint64_t    last_chunk_id;  /* The message ID of the last packet fragment we received */
 
