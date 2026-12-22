@@ -157,6 +157,65 @@ TEST_F(GroupHandshake, KeepsAtMostThePeerLimitOfUnconfirmedPeers)
     EXPECT_EQ(chat_->numpeers - peers_before, chat_->shared_state.maxpeers);
 }
 
+TEST_F(GroupHandshake, LimitsUnconfirmedPeersInAGroupWithoutARealLimit)
+{
+    const uint32_t peers_before = chat_->numpeers;
+    chat_->shared_state.maxpeers = UINT16_MAX;
+
+    for (int i = 0; i < 2 * MAX_GC_UNCONFIRMED_PEERS; ++i) {
+        uint8_t peer_pk[ENC_PUBLIC_KEY_SIZE];
+        random_bytes(rng(), peer_pk, sizeof(peer_pk));
+        peer_add(chat_, nullptr, peer_pk);
+    }
+
+    EXPECT_EQ(chat_->numpeers - peers_before, MAX_GC_UNCONFIRMED_PEERS);
+}
+
+TEST_F(GroupHandshake, NewPeersGetTheLowestFreeId)
+{
+    chat_->shared_state.maxpeers = UINT16_MAX;
+
+    auto add_peer = [this]() {
+        uint8_t peer_pk[ENC_PUBLIC_KEY_SIZE];
+        random_bytes(rng(), peer_pk, sizeof(peer_pk));
+        const int peer_number = peer_add(chat_, nullptr, peer_pk);
+        EXPECT_GE(peer_number, 0);
+        return gc_peer_id_to_int(chat_->group[peer_number].peer_id);
+    };
+
+    // We have ID 0.
+    for (uint32_t id = 1; id < 600; ++id) {
+        ASSERT_EQ(add_peer(), id);
+    }
+
+    // As if the peers with these IDs had left.
+    for (const uint32_t id : {599, 300, 1}) {
+        chat_->group[id].peer_id = gc_peer_id_from_int(10000 + id);
+    }
+
+    for (const uint32_t id : {1, 300, 599, 600}) {
+        EXPECT_EQ(add_peer(), id);
+    }
+}
+
+TEST_F(GroupHandshake, NewPeersHaveNoMessageArrays)
+{
+    uint8_t peer_pk[ENC_PUBLIC_KEY_SIZE];
+    random_bytes(rng(), peer_pk, sizeof(peer_pk));
+    const int peer_number = peer_add(chat_, &sender_, peer_pk);
+    ASSERT_GE(peer_number, 0);
+
+    // We send it a handshake request.
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    const GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+    ASSERT_NE(gconn, nullptr);
+    EXPECT_EQ(gconn->send_array, nullptr);
+    EXPECT_EQ(gconn->recv_array, nullptr);
+}
+
 TEST_F(GroupHandshake, AddsANewPeer)
 {
     const uint32_t peers_before = chat_->numpeers;

@@ -49,6 +49,37 @@ static void clear_array_entry(const Memory *_Nonnull mem, GC_Message_Array_Entry
     };
 }
 
+static void clear_array(const Memory *_Nonnull mem, GC_Message_Array_Entry *_Nullable array)
+{
+    if (array == nullptr) {
+        return;
+    }
+
+    for (uint16_t i = 0; i < GCC_BUFFER_SIZE; ++i) {
+        clear_array_entry(mem, &array[i]);
+    }
+}
+
+/** @brief Allocates a message array, unless we already have it.
+ *
+ * Return true on success.
+ */
+static bool ensure_array(const Memory *_Nonnull mem, GC_Message_Array_Entry *_Nullable *_Nonnull array)
+{
+    if (*array != nullptr) {
+        return true;
+    }
+
+    GC_Message_Array_Entry *new_array = (GC_Message_Array_Entry *)mem_valloc(mem, GCC_BUFFER_SIZE, sizeof(GC_Message_Array_Entry));
+
+    if (new_array == nullptr) {
+        return false;
+    }
+
+    *array = new_array;
+    return true;
+}
+
 /**
  * Clears every send array message from queue starting at the index designated by
  * `start_id` and ending at `end_id`, and sets the send_message_id for `gconn`
@@ -74,9 +105,7 @@ uint16_t gcc_get_array_index(uint64_t message_id)
 
 void gcc_set_send_message_id(const Memory *mem, GC_Connection *gconn, uint64_t id)
 {
-    for (uint16_t i = 0; i < GCC_BUFFER_SIZE; ++i) {
-        clear_array_entry(mem, &gconn->send_array[i]);
-    }
+    clear_array(mem, gconn->send_array);
 
     gconn->send_message_id = id;
     gconn->send_array_start = id % GCC_BUFFER_SIZE;
@@ -143,6 +172,11 @@ static bool add_to_send_array(const Logger *_Nonnull log, const Memory *_Nonnull
     /* check if send_array is full */
     if ((gconn->send_message_id % GCC_BUFFER_SIZE) == (gconn->send_array_start + GCC_BUFFER_SIZE - 1) % GCC_BUFFER_SIZE) {
         LOGGER_DEBUG(log, "Send array overflow");
+        return false;
+    }
+
+    if (!ensure_array(mem, &gconn->send_array)) {
+        LOGGER_ERROR(log, "Failed to allocate memory for send array");
         return false;
     }
 
@@ -242,6 +276,10 @@ bool gcc_send_lossless_packet_fragments(const GC_Chat *chat, GC_Connection *gcon
 
 bool gcc_handle_ack(const Logger *log, const Memory *mem, GC_Connection *gconn, uint64_t message_id)
 {
+    if (gconn->send_array == nullptr) {
+        return true;
+    }
+
     uint16_t idx = gcc_get_array_index(message_id);
     GC_Message_Array_Entry *array_entry = &gconn->send_array[idx];
 
@@ -344,6 +382,11 @@ static bool store_in_recv_array(const Logger *_Nonnull log, const Memory *_Nonnu
                                 GC_Connection *_Nonnull gconn, const uint8_t *_Nullable data,
                                 uint16_t length, uint8_t packet_type, uint64_t message_id)
 {
+    if (!ensure_array(mem, &gconn->recv_array)) {
+        LOGGER_ERROR(log, "Failed to allocate memory for receive array");
+        return false;
+    }
+
     const uint16_t idx = gcc_get_array_index(message_id);
     GC_Message_Array_Entry *ary_entry = &gconn->recv_array[idx];
 
@@ -363,6 +406,10 @@ static bool store_in_recv_array(const Logger *_Nonnull log, const Memory *_Nonnu
  */
 static uint16_t reassemble_packet(const Logger *_Nonnull log, const Memory *_Nonnull mem, GC_Connection *_Nullable gconn, uint8_t *_Nonnull *payload, uint64_t message_id)
 {
+    if (gconn->recv_array == nullptr) {
+        return 0;
+    }
+
     uint16_t end_idx = gcc_get_array_index(message_id - 1);
     uint16_t start_idx = end_idx;
     uint16_t packet_length = 0;
@@ -502,10 +549,12 @@ int gcc_handle_received_message(const Logger *log, const Memory *mem, const Mono
     }
 
     /* A copy may wait in the array from when this message came out of order. */
-    GC_Message_Array_Entry *const copy = &gconn->recv_array[gcc_get_array_index(message_id)];
+    if (gconn->recv_array != nullptr) {
+        GC_Message_Array_Entry *const copy = &gconn->recv_array[gcc_get_array_index(message_id)];
 
-    if (!array_entry_is_empty(copy) && copy->message_id == message_id) {
-        clear_array_entry(mem, copy);
+        if (!array_entry_is_empty(copy) && copy->message_id == message_id) {
+            clear_array_entry(mem, copy);
+        }
     }
 
     gcc_set_recv_message_id(gconn, gconn->received_message_id + 1);
@@ -558,6 +607,10 @@ void gcc_check_recv_array(const GC_Session *c, GC_Chat *chat, GC_Connection *gco
         return;
     }
 
+    if (gconn->recv_array == nullptr) {
+        return;
+    }
+
     const uint64_t message_id = gconn->received_message_id + 1;
     GC_Message_Array_Entry *const array_entry = &gconn->recv_array[gcc_get_array_index(message_id)];
 
@@ -576,6 +629,10 @@ void gcc_check_recv_array(const GC_Session *c, GC_Chat *chat, GC_Connection *gco
 
 void gcc_resend_packets(const GC_Chat *chat, GC_Connection *gconn)
 {
+    if (gconn->send_array == nullptr) {
+        return;
+    }
+
     const uint64_t tm = mono_time_get(chat->mono_time);
     const uint16_t start = gconn->send_array_start;
     const uint16_t end = gconn->send_message_id % GCC_BUFFER_SIZE;
@@ -726,10 +783,8 @@ void gcc_mark_for_deletion(GC_Connection *gconn, TCP_Connections *tcp_conn, Grou
 
 void gcc_peer_cleanup(const Memory *mem, const Memory *secure_mem, GC_Connection *gconn)
 {
-    for (size_t i = 0; i < GCC_BUFFER_SIZE; ++i) {
-        mem_delete(mem, gconn->send_array[i].data);
-        mem_delete(mem, gconn->recv_array[i].data);
-    }
+    clear_array(mem, gconn->send_array);
+    clear_array(mem, gconn->recv_array);
 
     mem_delete(mem, gconn->recv_array);
     mem_delete(mem, gconn->send_array);
