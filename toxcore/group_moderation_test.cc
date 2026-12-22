@@ -91,6 +91,27 @@ TEST(ModList, UnpackingTooManyModsFails)
     EXPECT_TRUE(mod_list_remove_entry(&mods, ModListEntry{}.data()));
 }
 
+TEST(ModList, UnpackingTooFewModsKeepsTheOldList)
+{
+    SimulatedEnvironment env{12345};
+    auto c_mem = env.fake_memory().c_memory();
+    Moderation mods{&c_mem};
+    std::uint8_t sig_pk1[32] = {1};
+    std::uint8_t sig_pk2[32] = {2};
+    EXPECT_TRUE(mod_list_add_entry(&mods, sig_pk1));
+    EXPECT_TRUE(mod_list_add_entry(&mods, sig_pk2));
+
+    std::vector<std::uint8_t> packed(mod_list_packed_size(&mods));
+    mod_list_pack(&mods, packed.data());
+
+    EXPECT_EQ(mod_list_unpack(&mods, packed.data(), packed.size(), 0), -1);
+    EXPECT_EQ(mod_list_unpack(&mods, packed.data(), packed.size(), 1), -1);
+    EXPECT_TRUE(mod_list_verify_sig_pk(&mods, sig_pk1));
+    EXPECT_TRUE(mod_list_verify_sig_pk(&mods, sig_pk2));
+
+    mod_list_cleanup(&mods);
+}
+
 TEST(ModList, UnpackingFromEmptyBufferFails)
 {
     std::vector<std::uint8_t> packed(1);
