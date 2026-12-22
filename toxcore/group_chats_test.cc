@@ -114,6 +114,17 @@ protected:
         socket_->push_packet(std::move(packet), sender_);
     }
 
+    void send_ack_under_zero_key(const uint8_t *sender_pk, uint64_t message_id)
+    {
+        const uint8_t zero_key[CRYPTO_SHARED_KEY_SIZE] = {0};
+        uint8_t packet[MAX_GC_PACKET_CHUNK_SIZE];
+        const int len
+            = group_packet_wrap(tox_->m->log, &host_->c_memory, rng(), sender_pk, zero_key, packet,
+                sizeof(packet), nullptr, 0, message_id, GP_HS_RESPONSE_ACK, NET_PACKET_GC_LOSSLESS);
+        ASSERT_GT(len, 0);
+        socket_->push_packet(std::vector<uint8_t>(packet, packet + len), sender_);
+    }
+
     const Random *rng() const { return &host_->c_random; }
 
     tox::test::SimulatedEnvironment env_{12345};
@@ -265,6 +276,43 @@ TEST_F(GroupHandshake, DropsAResponseWithTheWrongSignatureKey)
     GC_Connection *gconn = get_gc_connection(chat_, peer_number);
     ASSERT_NE(gconn, nullptr);
     EXPECT_FALSE(gconn->handshaked);
+}
+
+TEST_F(GroupHandshake, DropsAnAckFromAPeerBeforeItsHandshake)
+{
+    Extended_Public_Key peer_pk;
+    Extended_Secret_Key peer_sk;
+    ASSERT_TRUE(create_extended_keypair(&peer_pk, &peer_sk, rng()));
+    const int peer_number = peer_add(chat_, &sender_, peer_pk.enc);
+    ASSERT_GE(peer_number, 0);
+
+    const GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+    ASSERT_NE(gconn, nullptr);
+    send_ack_under_zero_key(peer_pk.enc, gconn->received_message_id + 1);
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    gconn = get_gc_connection(chat_, peer_number);
+    ASSERT_NE(gconn, nullptr);
+    EXPECT_FALSE(gconn->handshaked);
+}
+
+TEST_F(GroupHandshake, DropsAnAckSentWithOurOwnKey)
+{
+    const GC_Connection *self = get_gc_connection(chat_, 0);
+    ASSERT_NE(self, nullptr);
+    const uint64_t received = self->received_message_id;
+
+    send_ack_under_zero_key(host_pk_, received + 1);
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    self = get_gc_connection(chat_, 0);
+    ASSERT_NE(self, nullptr);
+    EXPECT_EQ(self->received_message_id, received);
+    EXPECT_FALSE(self->handshaked);
 }
 
 TEST_F(GroupHandshake, DropsPeerDiscoveredViaAnnounce)

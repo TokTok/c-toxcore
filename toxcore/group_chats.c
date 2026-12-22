@@ -1462,6 +1462,11 @@ static int group_packet_unwrap(const Logger *_Nonnull log, const Memory *_Nonnul
         return -1;
     }
 
+    // Anyone can encrypt with an all-zero key.
+    if (!gconn->has_shared_key) {
+        return -2;
+    }
+
     uint8_t *plain = (uint8_t *)mem_balloc(mem, length);
 
     if (plain == nullptr) {

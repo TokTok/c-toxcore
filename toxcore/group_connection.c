@@ -723,6 +723,7 @@ bool gcc_make_session_shared_key(GC_Connection *gconn, const uint8_t *sender_pk)
     }
 
     memcpy(gconn->peer_session_public_key, sender_pk, ENC_PUBLIC_KEY_SIZE);
+    gconn->has_shared_key = true;
     return true;
 }
 
