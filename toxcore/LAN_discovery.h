@@ -46,6 +46,14 @@ void lan_discovery_kill(Broadcast_Info *_Nullable broadcast);
 bool ip_is_local(const IP *_Nonnull ip);
 
 /**
+ * Checks if a given IP is in a range for private networks.
+ *
+ * Unlike `ip_is_lan`, this doesn't include addresses that can't be routed inside a private network
+ * either, e.g. loopback and link-local ones.
+ */
+bool ip_is_private(const IP *_Nonnull ip);
+
+/**
  * Checks if a given IP isn't routable.
  *
  * @return true if ip is a LAN ip, false if it is not.

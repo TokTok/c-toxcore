@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "DHT.h"
+#include "LAN_discovery.h"
 #include "TCP_client.h"
 #include "attributes.h"
 #include "ccompat.h"
@@ -54,6 +55,7 @@ struct TCP_Connections {
     void *_Nullable tcp_forwarded_response_callback_object;
 
     TCP_Proxy_Info proxy_info;
+    bool lan_relays_enabled;
 
     bool onion_status;
     uint16_t onion_num_conns;
@@ -1437,6 +1439,10 @@ int add_tcp_relay_connection(TCP_Connections *tcp_c, int connections_number, con
         return -1;
     }
 
+    if (ip_is_lan(&ip_port->ip) && !(tcp_c->lan_relays_enabled && ip_is_private(&ip_port->ip))) {
+        return -1;
+    }
+
     tcp_connections_number = add_tcp_relay_instance(tcp_c, ip_port, relay_pk);
 
     const TCP_con *tcp_con = get_tcp_connection(tcp_c, tcp_connections_number);
@@ -1609,10 +1615,12 @@ int set_tcp_onion_status(TCP_Connections *tcp_c, bool status)
  * In order for others to connect to this instance `new_tcp_connection_to()` must be called with the
  * public_key associated with secret_key.
  *
+ * @param lan_relays_enabled Whether peers can make us connect to TCP relays with private addresses.
+ *
  * Returns NULL on failure.
  */
 TCP_Connections *new_tcp_connections(const Logger *logger, const Memory *mem, const Random *rng, const Network *ns,
-                                     Mono_Time *mono_time, const uint8_t *secret_key, const TCP_Proxy_Info *proxy_info, Net_Profile *tcp_np)
+                                     Mono_Time *mono_time, const uint8_t *secret_key, const TCP_Proxy_Info *proxy_info, bool lan_relays_enabled, Net_Profile *tcp_np)
 {
     assert(logger != nullptr);
     assert(mem != nullptr);
@@ -1640,6 +1648,7 @@ TCP_Connections *new_tcp_connections(const Logger *logger, const Memory *mem, co
     memcpy(temp->self_secret_key, secret_key, CRYPTO_SECRET_KEY_SIZE);
     crypto_derive_public_key(temp->self_public_key, temp->self_secret_key);
     temp->proxy_info = *proxy_info;
+    temp->lan_relays_enabled = lan_relays_enabled;
 
     return temp;
 }

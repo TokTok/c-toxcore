@@ -26,6 +26,10 @@
 #include "network.h"
 #include "rng.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define TCP_CONN_NONE 0
 #define TCP_CONN_VALID 1
 
@@ -259,13 +263,20 @@ uint32_t tcp_copy_connected_relays_index(const TCP_Connections *_Nonnull tcp_c, 
  * In order for others to connect to this instance `new_tcp_connection_to()` must be called with the
  * public_key associated with secret_key.
  *
+ * @param lan_relays_enabled Whether peers can make us connect to TCP relays with private addresses.
+ *
  * Returns NULL on failure.
  */
 TCP_Connections *_Nullable new_tcp_connections(const Logger *_Nonnull logger, const Memory *_Nonnull mem, const Random *_Nonnull rng, const Network *_Nonnull ns, Mono_Time *_Nonnull mono_time,
-        const uint8_t *_Nonnull secret_key, const TCP_Proxy_Info *_Nonnull proxy_info, Net_Profile *_Nonnull tcp_np);
+        const uint8_t *_Nonnull secret_key, const TCP_Proxy_Info *_Nonnull proxy_info, bool lan_relays_enabled, Net_Profile *_Nonnull tcp_np);
 
 int kill_tcp_relay_connection(TCP_Connections *_Nonnull tcp_c, TCP_Connections_Number tcp_connections_number);
 
 void do_tcp_connections(const Logger *_Nonnull logger, TCP_Connections *_Nonnull tcp_c, void *_Nullable userdata);
 void kill_tcp_connections(TCP_Connections *_Nullable tcp_c);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
 #endif /* C_TOXCORE_TOXCORE_TCP_CONNECTION_H */
