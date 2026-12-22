@@ -715,21 +715,21 @@ static int get_peer_number_of_peer_id(const GC_Chat *_Nonnull chat, GC_Peer_Id p
 }
 
 /** @brief Returns a unique peer ID.
- * Returns UINT32_MAX if all possible peer ID's are taken.
+ * Returns UINT32_MAX if the highest possible peer ID is taken.
  *
  * These ID's are permanently assigned to a peer when they join the group and should be
  * considered arbitrary values.
  */
 static GC_Peer_Id get_new_peer_id(const GC_Chat *_Nonnull chat)
 {
-    for (uint32_t i = 0; i < UINT32_MAX - 1; ++i) {
-        const GC_Peer_Id peer_id = gc_peer_id_from_int(i);
-        if (get_peer_number_of_peer_id(chat, peer_id) == -1) {
-            return peer_id;
-        }
+    uint32_t next_id = 0;
+
+    for (uint32_t i = 0; i < chat->numpeers; ++i) {
+        const uint32_t id = gc_peer_id_to_int(chat->group[i].peer_id);
+        next_id = max_u32(next_id, id + 1);
     }
 
-    return gc_invalid_peer_id();
+    return gc_peer_id_from_int(next_id);
 }
 
 /** @brief Sets the password for the group (locally only).
@@ -5342,6 +5342,10 @@ static int handle_gc_message_ack(const GC_Chat *_Nonnull chat, GC_Connection *_N
         return 0;
     }
 
+    if (gconn->send_array == nullptr) {
+        return 0;
+    }
+
     const uint64_t tm = mono_time_get(chat->mono_time);
     const uint16_t idx = gcc_get_array_index(message_id);
 
@@ -6837,7 +6841,7 @@ int peer_add(GC_Chat *chat, const IP_Port *ipp, const uint8_t *public_key)
 
     // Only confirmed peers count towards the peer limit, so limit the
     // unconfirmed ones too. Joining a full group adds about that many.
-    if (chat->numpeers - get_gc_confirmed_numpeers(chat) >= get_gc_peer_limit(chat)) {
+    if (chat->numpeers - get_gc_confirmed_numpeers(chat) >= min_u16(get_gc_peer_limit(chat), MAX_GC_UNCONFIRMED_PEERS)) {
         LOGGER_DEBUG(chat->log, "Not adding peer: too many unconfirmed peers");
         return -1;
     }
@@ -6860,20 +6864,15 @@ int peer_add(GC_Chat *chat, const IP_Port *ipp, const uint8_t *public_key)
         }
     }
 
-    GC_Message_Array_Entry *send = (GC_Message_Array_Entry *)mem_valloc(chat->mem, GCC_BUFFER_SIZE, sizeof(GC_Message_Array_Entry));
-    GC_Message_Array_Entry *recv = (GC_Message_Array_Entry *)mem_valloc(chat->mem, GCC_BUFFER_SIZE, sizeof(GC_Message_Array_Entry));
     GC_Session_Keys *session_keys = (GC_Session_Keys *)mem_alloc(chat->secure_mem, sizeof(GC_Session_Keys));
 
-    if (send == nullptr || recv == nullptr || session_keys == nullptr) {
-        LOGGER_ERROR(chat->log, "Failed to allocate memory for gconn buffers");
+    if (session_keys == nullptr) {
+        LOGGER_ERROR(chat->log, "Failed to allocate memory for session keys");
 
         if (tcp_connection_num != -1) {
             kill_tcp_connection_to(chat->tcp_conn, tcp_connection_num);
         }
 
-        mem_delete(chat->mem, send);
-        mem_delete(chat->mem, recv);
-        mem_delete(chat->secure_mem, session_keys);
         return -1;
     }
 
@@ -6886,8 +6885,6 @@ int peer_add(GC_Chat *chat, const IP_Port *ipp, const uint8_t *public_key)
             kill_tcp_connection_to(chat->tcp_conn, tcp_connection_num);
         }
 
-        mem_delete(chat->mem, send);
-        mem_delete(chat->mem, recv);
         mem_delete(chat->secure_mem, session_keys);
         return -1;
     }
@@ -6901,8 +6898,6 @@ int peer_add(GC_Chat *chat, const IP_Port *ipp, const uint8_t *public_key)
 
     GC_Connection *gconn = &chat->group[peer_number].gconn;
 
-    gconn->send_array = send;
-    gconn->recv_array = recv;
     gconn->session_keys = session_keys;
 
     gcc_set_ip_port(gconn, ipp);

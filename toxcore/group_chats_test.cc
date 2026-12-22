@@ -157,6 +157,61 @@ TEST_F(GroupHandshake, KeepsAtMostThePeerLimitOfUnconfirmedPeers)
     EXPECT_EQ(chat_->numpeers - peers_before, chat_->shared_state.maxpeers);
 }
 
+TEST_F(GroupHandshake, LimitsUnconfirmedPeersInAGroupWithoutARealLimit)
+{
+    const uint32_t peers_before = chat_->numpeers;
+    chat_->shared_state.maxpeers = UINT16_MAX;
+
+    for (int i = 0; i < 2 * MAX_GC_UNCONFIRMED_PEERS; ++i) {
+        uint8_t peer_pk[ENC_PUBLIC_KEY_SIZE];
+        random_bytes(rng(), peer_pk, sizeof(peer_pk));
+        peer_add(chat_, nullptr, peer_pk);
+    }
+
+    EXPECT_EQ(chat_->numpeers - peers_before, MAX_GC_UNCONFIRMED_PEERS);
+}
+
+TEST_F(GroupHandshake, NewPeersGetAHigherIdThanOthers)
+{
+    auto add_peer = [this]() {
+        uint8_t peer_pk[ENC_PUBLIC_KEY_SIZE];
+        random_bytes(rng(), peer_pk, sizeof(peer_pk));
+        return peer_add(chat_, nullptr, peer_pk);
+    };
+    auto last_id
+        = [this]() { return gc_peer_id_to_int(chat_->group[chat_->numpeers - 1].peer_id); };
+
+    // We have ID 0.
+    add_peer();
+    EXPECT_EQ(last_id(), 1u);
+    add_peer();
+    EXPECT_EQ(last_id(), 2u);
+
+    // The last peer doesn't always have the highest ID.
+    chat_->group[1].peer_id = gc_peer_id_from_int(UINT32_MAX - 2);
+    add_peer();
+    EXPECT_EQ(last_id(), UINT32_MAX - 1);
+    EXPECT_EQ(add_peer(), -1);
+}
+
+TEST_F(GroupHandshake, NewPeersHaveNoMessageArrays)
+{
+    uint8_t peer_pk[ENC_PUBLIC_KEY_SIZE];
+    random_bytes(rng(), peer_pk, sizeof(peer_pk));
+    const int peer_number = peer_add(chat_, &sender_, peer_pk);
+    ASSERT_GE(peer_number, 0);
+
+    // We send it a handshake request.
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    const GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+    ASSERT_NE(gconn, nullptr);
+    EXPECT_EQ(gconn->send_array, nullptr);
+    EXPECT_EQ(gconn->recv_array, nullptr);
+}
+
 TEST_F(GroupHandshake, AddsANewPeer)
 {
     const uint32_t peers_before = chat_->numpeers;
