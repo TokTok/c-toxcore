@@ -24,6 +24,7 @@ typedef struct {
     uint8_t dht_id[TOX_PUBLIC_KEY_SIZE];
     uint8_t address[TOX_ADDRESS_SIZE];
     uint16_t udp_port;
+    uint32_t barrier_index;
 } ToxNodeMirror;
 
 struct ToxNode {
@@ -409,6 +410,7 @@ void tox_scenario_yield(ToxNode *self)
     pthread_mutex_lock(&s->mutex);
 
     self->mirror.finished = self->finished;
+    self->mirror.barrier_index = self->barrier_index;
     self->last_tick = s->tick_count;
     s->num_ready++;
 
@@ -441,14 +443,14 @@ void tox_scenario_barrier_wait(ToxNode *self)
     pthread_mutex_unlock(&s->mutex);
 
     while (tox_scenario_is_running(self)) {
-        // Even if all nodes have reached the barrier, we MUST yield at least once
-        // to ensure the runner has a chance to synchronize the snapshots for this barrier.
+        // The barrier index is in the snapshots, so once we see that a node reached the
+        // barrier, we also see the state it had there.
         tox_scenario_yield(self);
 
         pthread_mutex_lock(&s->mutex);
         uint32_t reached = 0;
         for (uint32_t i = 0; i < s->num_nodes; ++i) {
-            if (s->nodes[i]->barrier_index >= my_barrier_index || s->nodes[i]->finished) {
+            if (s->nodes[i]->mirror_public.barrier_index >= my_barrier_index || s->nodes[i]->mirror_public.finished) {
                 reached++;
             }
         }

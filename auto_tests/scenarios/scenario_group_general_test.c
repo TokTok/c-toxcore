@@ -116,6 +116,9 @@ static void founder_script(ToxNode *self, void *ctx)
     // Sync check
     WAIT_UNTIL(tox_group_is_connected(tox, state->group_number, nullptr));
 
+    // Peer 1 needs to see us before we disconnect
+    tox_scenario_barrier_wait(self);
+
     // Change name
     tox_group_self_set_name(tox, state->group_number, (const uint8_t *)PEER0_NICK2, PEER0_NICK2_LEN, nullptr);
     // Change status
@@ -179,6 +182,9 @@ static void peer1_script(ToxNode *self, void *ctx)
     WAIT_UNTIL(state->self_joined_count == 1);
     WAIT_UNTIL(state->peer_joined_count == 1);
     WAIT_UNTIL(tox_group_is_connected(tox, 0, nullptr));
+
+    // Signal Founder that we see it
+    tox_scenario_barrier_wait(self);
 
     WAIT_UNTIL(state->peer_nick_updated);
     WAIT_UNTIL(state->peer_status_updated);
