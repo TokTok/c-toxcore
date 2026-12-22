@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -80,7 +81,8 @@ protected:
     void TearDown() override { tox_kill(tox_); }
 
     void send_handshake(const uint8_t group_hs_type, const Extended_Public_Key &joiner_pk,
-        const Extended_Secret_Key &joiner_sk, const uint8_t *sig_pk)
+        const Extended_Secret_Key &joiner_sk, const uint8_t *sig_pk,
+        uint8_t request_type = kHsInviteRequest)
     {
         uint8_t session_pk[ENC_PUBLIC_KEY_SIZE];
         uint8_t session_sk[CRYPTO_SECRET_KEY_SIZE];
@@ -94,7 +96,7 @@ protected:
         n += ENC_PUBLIC_KEY_SIZE;
         memcpy(plain + n, sig_pk, SIG_PUBLIC_KEY_SIZE);
         n += SIG_PUBLIC_KEY_SIZE;
-        plain[n++] = kHsInviteRequest;
+        plain[n++] = request_type;
         plain[n++] = kHjPublic;
 
         uint8_t nonce[CRYPTO_NONCE_SIZE];
@@ -246,6 +248,8 @@ TEST_F(GroupHandshake, AcceptsAResponseFromAPeerWeAdded)
     const int peer_number = peer_add(chat_, &sender_, peer_pk.enc);
     ASSERT_GE(peer_number, 0);
 
+    // We need to ask for a response first.
+    tox_iterate(tox_, nullptr);
     send_handshake(kGhResponse, peer_pk, peer_sk, peer_pk.sig);
     for (int i = 0; i < 5; ++i) {
         tox_iterate(tox_, nullptr);
@@ -268,6 +272,8 @@ TEST_F(GroupHandshake, DropsAResponseWithTheWrongSignatureKey)
     Extended_Secret_Key other_sk;
     ASSERT_TRUE(create_extended_keypair(&other_pk, &other_sk, rng()));
 
+    // We need to ask for a response first.
+    tox_iterate(tox_, nullptr);
     send_handshake(kGhResponse, peer_pk, peer_sk, other_pk.sig);
     for (int i = 0; i < 5; ++i) {
         tox_iterate(tox_, nullptr);
@@ -369,6 +375,147 @@ TEST_F(GroupHandshake, DropsPeerDiscoveredViaAnnounce)
     GC_Connection *mallory_conn = get_gc_connection(chat_, mallory_number);
     ASSERT_NE(mallory_conn, nullptr);
     EXPECT_FALSE(mallory_conn->handshaked);
+}
+
+constexpr char kPassword[] = "hunter2";
+
+// A stranger contacts the host, who is in a group with a password.
+class GroupPassword : public GroupHandshake {
+protected:
+    void SetUp() override
+    {
+        GroupHandshake::SetUp();
+        ASSERT_TRUE(tox_group_set_password(tox_, chat_->group_number,
+            reinterpret_cast<const uint8_t *>(kPassword), sizeof(kPassword) - 1, nullptr));
+
+        ASSERT_TRUE(create_extended_keypair(&peer_pk_, &peer_sk_, rng()));
+        send_handshake(kGhRequest, peer_pk_, peer_sk_, peer_pk_.sig);
+        for (int i = 0; i < 5; ++i) {
+            tox_iterate(tox_, nullptr);
+        }
+        peer_number_ = get_peer_number_of_enc_pk(chat_, peer_pk_.enc, false);
+        ASSERT_NE(conn(), nullptr);
+    }
+
+    GC_Connection *conn() { return get_gc_connection(chat_, peer_number_); }
+
+    bool handle(uint8_t packet_type, const std::vector<uint8_t> &data = {})
+    {
+        return handle_gc_lossless_helper(tox_->m->group_handler, chat_, peer_number_, data.data(),
+            data.size(), packet_type, nullptr);
+    }
+
+    static std::vector<uint8_t> packed_password(const char *password)
+    {
+        const size_t length = strlen(password);
+        std::vector<uint8_t> data(sizeof(uint16_t) + MAX_GC_PASSWORD_SIZE);
+        net_pack_u16(data.data(), length);
+        memcpy(data.data() + sizeof(uint16_t), password, length);
+        return data;
+    }
+
+    bool sent(uint8_t packet_type)
+    {
+        const GC_Connection *gconn = conn();
+        const GC_Message_Array_Entry *array = gconn == nullptr ? nullptr : gconn->send_array;
+        return array != nullptr
+            && std::any_of(
+                array, array + GCC_BUFFER_SIZE, [=](const GC_Message_Array_Entry &entry) {
+                    return entry.time_added != 0 && entry.packet_type == packet_type;
+                });
+    }
+
+    bool sent_password()
+    {
+        const GC_Connection *gconn = conn();
+        const GC_Message_Array_Entry *array = gconn == nullptr ? nullptr : gconn->send_array;
+        const std::string password = kPassword;
+        return array != nullptr
+            && std::any_of(
+                array, array + GCC_BUFFER_SIZE, [&](const GC_Message_Array_Entry &entry) {
+                    const uint8_t *const data = entry.data;
+                    const uint8_t *const end = data + entry.data_length;
+                    return entry.time_added != 0
+                        && std::search(data, end, password.begin(), password.end()) != end;
+                });
+    }
+
+    Extended_Public_Key peer_pk_;
+    Extended_Secret_Key peer_sk_;
+    int peer_number_ = -1;
+};
+
+TEST_F(GroupPassword, IsNotSentAfterAHandshake)
+{
+    ASSERT_TRUE(handle(GP_HS_RESPONSE_ACK));
+    const GC_Connection *gconn = conn();
+    ASSERT_NE(gconn, nullptr);
+    EXPECT_TRUE(gconn->handshaked);
+    EXPECT_FALSE(sent_password());
+}
+
+TEST_F(GroupPassword, IsNotSentInPeerInfo)
+{
+    ASSERT_TRUE(handle(GP_HS_RESPONSE_ACK));
+    handle(GP_PEER_INFO_REQUEST);
+    EXPECT_FALSE(sent_password());
+}
+
+TEST_F(GroupPassword, IsNotSentAfterAnInviteResponseWeDidNotRequest)
+{
+    ASSERT_TRUE(handle(GP_HS_RESPONSE_ACK));
+    // Later than the last sync request, which we only send every few seconds.
+    chat_->last_sync_request = 0;
+    handle(GP_INVITE_RESPONSE);
+    EXPECT_FALSE(sent_password());
+}
+
+TEST_F(GroupPassword, IsNotSentAfterAHandshakeResponseWeDidNotRequest)
+{
+    for (const uint8_t request_type : {kHsInviteRequest, kHsPeerInfoExchange}) {
+        send_handshake(kGhResponse, peer_pk_, peer_sk_, peer_pk_.sig, request_type);
+        for (int i = 0; i < 5; ++i) {
+            tox_iterate(tox_, nullptr);
+        }
+        EXPECT_FALSE(sent_password());
+    }
+}
+
+TEST_F(GroupPassword, IsNotSentAfterAWrongPassword)
+{
+    ASSERT_TRUE(handle(GP_HS_RESPONSE_ACK));
+    EXPECT_FALSE(handle(GP_INVITE_REQUEST, packed_password("hunter3")));
+    EXPECT_FALSE(sent_password());
+}
+
+TEST_F(GroupPassword, IsSentOnceThePeerSentIt)
+{
+    ASSERT_TRUE(handle(GP_HS_RESPONSE_ACK));
+    ASSERT_TRUE(handle(GP_INVITE_REQUEST, packed_password(kPassword)));
+    EXPECT_TRUE(sent(GP_INVITE_RESPONSE));
+    EXPECT_TRUE(sent(GP_INVITE_REQUEST));
+    EXPECT_TRUE(sent_password());
+    ASSERT_TRUE(handle(GP_PEER_INFO_REQUEST));
+    EXPECT_TRUE(sent(GP_PEER_INFO_RESPONSE));
+}
+
+TEST_F(GroupPassword, IsSentToAPeerWeContacted)
+{
+    Extended_Public_Key pk;
+    Extended_Secret_Key sk;
+    ASSERT_TRUE(create_extended_keypair(&pk, &sk, rng()));
+    peer_number_ = peer_add(chat_, &sender_, pk.enc);
+    ASSERT_GE(peer_number_, 0);
+
+    // We send it a handshake request.
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+    send_handshake(kGhResponse, pk, sk, pk.sig);
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+    EXPECT_TRUE(sent_password());
 }
 
 class GroupInviteAccepted : public ::testing::Test {
