@@ -869,6 +869,17 @@ static int rm_tcp_connection_from_conn(TCP_Connection_to *_Nonnull con_to, unsig
     return -1;
 }
 
+static bool tcp_connection_to_is_full(const TCP_Connection_to *_Nonnull con_to)
+{
+    for (uint32_t i = 0; i < MAX_FRIEND_TCP_CONNECTIONS; ++i) {
+        if (con_to->connections[i].tcp_connection == 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 /**
  * @return number of online connections on success.
  * @retval -1 on failure.
@@ -1433,7 +1444,8 @@ int add_tcp_relay_connection(TCP_Connections *tcp_c, int connections_number, con
         return add_tcp_number_relay_connection(tcp_c, connections_number, tcp_connections_number_from_int(tcp_connections_number));
     }
 
-    if (online_tcp_connection_from_conn(con_to) >= RECOMMENDED_FRIEND_TCP_CONNECTIONS) {
+    if (tcp_connection_to_is_full(con_to)
+            || online_tcp_connection_from_conn(con_to) >= RECOMMENDED_FRIEND_TCP_CONNECTIONS) {
         return -1;
     }
 
