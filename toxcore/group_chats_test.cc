@@ -494,6 +494,113 @@ void fill_saved_peer(GC_SavedPeerInfo *peer)
     std::memset(peer->public_key, 0xcd, sizeof(peer->public_key));
 }
 
+// The host made Bob an observer, and then gets an empty list from Alice.
+class GroupEmptySanctionsList : public GroupHandshake {
+protected:
+    void SetUp() override
+    {
+        GroupHandshake::SetUp();
+        // We pass no user data, which the Tox callback needs.
+        gc_callback_moderation(tox_->m, nullptr);
+        old_creds_ = chat_->moderation.sanctions_creds;
+        alice_ = add_member();
+        bob_ = add_member();
+        ASSERT_EQ(set_role(bob_, GR_OBSERVER), 0);
+        ASSERT_EQ(chat_->moderation.num_sanctions, 1);
+    }
+
+    int add_member()
+    {
+        Extended_Public_Key pk;
+        Extended_Secret_Key sk;
+        EXPECT_TRUE(create_extended_keypair(&pk, &sk, rng()));
+        send_handshake(kGhRequest, pk, sk, pk.sig);
+        for (int i = 0; i < 5; ++i) {
+            tox_iterate(tox_, nullptr);
+        }
+        const int peer_number = get_peer_number_of_enc_pk(chat_, pk.enc, false);
+        GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+        EXPECT_NE(gconn, nullptr);
+        if (gconn != nullptr) {
+            gconn->confirmed = true;
+            gconn->handshaked = true;
+        }
+        return peer_number;
+    }
+
+    int set_role(int peer_number, Group_Role role)
+    {
+        return gc_set_peer_role(
+            tox_->m, chat_->group_number, chat_->group[peer_number].peer_id, role);
+    }
+
+    // The founder signed these for the first, empty list.
+    bool send_empty_list(int peer_number, uint32_t version)
+    {
+        Mod_Sanction_Creds creds = old_creds_;
+        creds.version = version;
+        std::vector<uint8_t> data(sizeof(uint16_t) + MOD_SANCTIONS_CREDS_SIZE);
+        sanctions_creds_pack(&creds, data.data() + sizeof(uint16_t));
+        return handle_gc_lossless_helper(tox_->m->group_handler, chat_, peer_number, data.data(),
+            data.size(), GP_SANCTIONS_LIST, nullptr);
+    }
+
+    // Whether we ask Alice for the state if she says she has this version.
+    bool asks_for_state(uint32_t version)
+    {
+        const GC_Connection *gconn = get_gc_connection(chat_, alice_);
+        return gconn != nullptr
+            && gc_make_sync_flags(chat_, gconn, chat_->peers_checksum, 0,
+                   chat_->shared_state.version, version, 0, chat_->topic_info.version,
+                   chat_->topic_info.checksum)
+            != 0;
+    }
+
+    Mod_Sanction_Creds old_creds_{};
+    int alice_ = -1;
+    int bob_ = -1;
+};
+
+TEST_F(GroupEmptySanctionsList, IsRefusedFromAMember)
+{
+    const uint32_t version = chat_->moderation.sanctions_creds.version;
+
+    for (const uint32_t new_version : {version + 1, UINT32_MAX}) {
+        EXPECT_TRUE(send_empty_list(alice_, new_version));
+        EXPECT_EQ(chat_->moderation.num_sanctions, 1);
+        EXPECT_EQ(chat_->moderation.sanctions_creds.version, version);
+    }
+}
+
+TEST_F(GroupEmptySanctionsList, IsAcceptedFromAModerator)
+{
+    ASSERT_EQ(set_role(alice_, GR_MODERATOR), 0);
+    const uint32_t version = chat_->moderation.sanctions_creds.version;
+
+    EXPECT_TRUE(send_empty_list(alice_, version + 1));
+    EXPECT_EQ(chat_->moderation.num_sanctions, 0);
+    EXPECT_EQ(chat_->moderation.sanctions_creds.version, version + 1);
+}
+
+TEST_F(GroupEmptySanctionsList, IsAcceptedFromAMemberIfWeHaveNone)
+{
+    sanctions_list_cleanup(&chat_->moderation);
+    chat_->moderation.sanctions_creds = Mod_Sanction_Creds{};
+
+    EXPECT_TRUE(send_empty_list(alice_, 1));
+    EXPECT_EQ(chat_->moderation.sanctions_creds.version, 1);
+}
+
+TEST_F(GroupEmptySanctionsList, IsNotRequestedAgainAfterWeRefusedIt)
+{
+    const uint32_t version = chat_->moderation.sanctions_creds.version;
+    EXPECT_TRUE(asks_for_state(version + 1));
+
+    EXPECT_TRUE(send_empty_list(alice_, version + 1));
+    EXPECT_FALSE(asks_for_state(version + 1));
+    EXPECT_TRUE(asks_for_state(version + 2));
+}
+
 // A saved-peers blob loaded from disk can describe more peers than the fixed
 // chat->saved_peers[GC_MAX_SAVED_PEERS] array holds. unpack_gc_saved_peers must
 // stop at the array bound rather than writing past it.

@@ -2429,8 +2429,10 @@ uint16_t gc_make_sync_flags(const GC_Chat *chat, const GC_Connection *gconn, uin
         // depends on which peers the sender is connected to, and syncing
         // doesn't change that.
         const bool roles_checksum_news = !gconn->roles_checksum_synced || roles_checksum != gconn->synced_roles_checksum;
+        const bool screds_news = screds_version > chat->moderation.sanctions_creds.version
+                                 && screds_version != gconn->refused_screds_version;
 
-        if ((sstate_version > chat->shared_state.version || screds_version > chat->moderation.sanctions_creds.version)
+        if ((sstate_version > chat->shared_state.version || screds_news)
                 || (screds_version == chat->moderation.sanctions_creds.version
                     && roles_checksum != self_roles_checksum && roles_checksum_news)) {
             sync_flags |= GF_STATE;
@@ -3177,14 +3179,25 @@ static int handle_gc_sanctions_list_error(GC_Chat *_Nonnull chat)
     return 0;
 }
 
+/** @brief Returns true if we accept an empty sanctions list from a peer.
+ *
+ * The signature of an empty list is always the same and doesn't include the version, so any peer
+ * could remove all observers with an old one. Only moderators can do that.
+ */
+static bool can_send_empty_sanctions_list(const GC_Chat *_Nonnull chat, const GC_Connection *_Nonnull gconn)
+{
+    return chat->moderation.sanctions_creds.version == 0
+           || mod_list_verify_sig_pk(&chat->moderation, get_sig_pk(&gconn->addr.public_key));
+}
+
 /** @brief Handles a sanctions list packet.
  *
  * Return 0 if packet is handled correctly.
  * Return -1 if we failed to gracefully handle a sanctions list error.
  * Return -2 if packet has invalid size.
  */
-static int handle_gc_sanctions_list(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat, const uint8_t *_Nullable data, uint16_t length,
-                                    void *_Nullable userdata)
+static int handle_gc_sanctions_list(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat, GC_Connection *_Nonnull gconn, const uint8_t *_Nullable data,
+                                    uint16_t length, void *_Nullable userdata)
 {
     if (length < sizeof(uint16_t)) {
         return -2;
@@ -3229,6 +3242,13 @@ static int handle_gc_sanctions_list(const GC_Session *_Nonnull c, GC_Chat *_Nonn
     // this may occur if two mods change the sanctions list at the exact same time
     if (creds.version == chat->moderation.sanctions_creds.version
             && creds.checksum <= chat->moderation.sanctions_creds.checksum) {
+        mem_delete(chat->mem, sanctions);
+        return 0;
+    }
+
+    if (num_sanctions == 0 && !can_send_empty_sanctions_list(chat, gconn)) {
+        LOGGER_DEBUG(chat->log, "Ignoring empty sanctions list from a peer that isn't a moderator");
+        gconn->refused_screds_version = creds.version;
         mem_delete(chat->mem, sanctions);
         return 0;
     }
@@ -6055,7 +6075,7 @@ bool handle_gc_lossless_helper(const GC_Session *c, GC_Chat *chat, uint32_t peer
         }
 
         case GP_SANCTIONS_LIST: {
-            ret = handle_gc_sanctions_list(c, chat, data, length, userdata);
+            ret = handle_gc_sanctions_list(c, chat, gconn, data, length, userdata);
 
             // The sanctions list is the last packet of a state sync response.
             if (ret == 0) {
