@@ -406,16 +406,8 @@ int sanctions_list_unpack(Mod_Sanction *sanctions, Mod_Sanction_Creds *creds, ui
         ++num;
     }
 
-    if (length <= len_processed || length - len_processed < MOD_SANCTIONS_CREDS_SIZE) {
-        if (length != len_processed) {
-            return -1;
-        }
-
-        if (processed_data_len != nullptr) {
-            *processed_data_len = len_processed;
-        }
-
-        return num;
+    if (length - len_processed < MOD_SANCTIONS_CREDS_SIZE) {
+        return -1;
     }
 
     const uint16_t creds_len = sanctions_creds_unpack(creds, &data[len_processed]);
