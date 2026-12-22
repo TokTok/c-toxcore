@@ -428,6 +428,32 @@ TEST_F(GroupSyncFlood, AcceptsAtMostThePeerLimitForOneRequest)
     EXPECT_EQ(chat_->numpeers - peers_before, chat_->shared_state.maxpeers);
 }
 
+TEST_F(GroupHandshake, CanJoinAGroupAgainRightAfterLeavingItWhileDisconnected)
+{
+    uint8_t chat_id[TOX_GROUP_CHAT_ID_SIZE];
+    ASSERT_TRUE(tox_group_get_chat_id(tox_, chat_->group_number, chat_id, nullptr));
+    ASSERT_TRUE(tox_group_disconnect(tox_, chat_->group_number, nullptr));
+
+    ASSERT_TRUE(tox_group_leave(tox_, chat_->group_number, nullptr, 0, nullptr));
+    EXPECT_EQ(gc_get_group_by_public_key(tox_->m->group_handler, chat_id), nullptr);
+
+    const uint8_t name[] = "host";
+    Tox_Err_Group_Join err;
+    const uint32_t group_number
+        = tox_group_join(tox_, chat_id, name, sizeof(name) - 1, nullptr, 0, &err);
+    ASSERT_EQ(err, TOX_ERR_GROUP_JOIN_OK);
+
+    for (int i = 0; i < 5; ++i) {
+        tox_iterate(tox_, nullptr);
+    }
+
+    // We didn't get back the group we left, and the new one is still there.
+    const GC_Chat *chat = gc_get_group_by_public_key(tox_->m->group_handler, chat_id);
+    ASSERT_NE(chat, nullptr);
+    EXPECT_EQ(chat->group_number, group_number);
+    EXPECT_NE(gc_get_self_role(chat), GR_FOUNDER);
+}
+
 TEST(GcGroupLoad, LeavesNoGroupWhenTheSavedStateIsCutShort)
 {
     Tox_Options *opts = tox_options_new(nullptr);

@@ -7399,10 +7399,6 @@ void do_gc(GC_Session *c, void *userdata)
 
         do_new_connection_cooldown(chat);
         do_peer_delete(c, chat, userdata);
-
-        if (chat->flag_exit) {  // should always come last as it modifies the chats array
-            group_delete(c, chat);
-        }
     }
 }
 
@@ -8469,12 +8465,7 @@ static void group_delete(GC_Session *c, GC_Chat *chat)
 
 int gc_group_exit(GC_Session *c, GC_Chat *chat, const uint8_t *message, uint16_t length)
 {
-    if (!group_can_handle_packets(chat)) {
-        chat->flag_exit = true;
-        return 0;
-    }
-
-    const int ret = send_gc_self_exit(chat, message, length);
+    const int ret = group_can_handle_packets(chat) ? send_gc_self_exit(chat, message, length) : 0;
 
     // Peers see us quit when the exit message arrives. Keep the group until it's acked.
     chat->connection_state = CS_LEAVING;
