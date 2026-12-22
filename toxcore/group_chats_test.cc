@@ -869,4 +869,93 @@ TEST(GroupNetwork, StaysConnectedWhenAHandshakeArrivesAgain)
     EXPECT_EQ(b.exits, 0);
 }
 
+// The peers accept each other at about the same time, after they first ping the founder.
+TEST(GroupNetwork, PeersThatJoinTogetherConnectWithoutATimeout)
+{
+    tox::test::Simulation sim{1};
+
+    std::unique_ptr<Tox_Options, decltype(&tox_options_free)> opts(
+        tox_options_new(nullptr), tox_options_free);
+    tox_options_set_ipv6_enabled(opts.get(), false);
+    tox_options_set_local_discovery_enabled(opts.get(), false);
+
+    constexpr uint32_t kPeers = 5;
+    std::vector<std::unique_ptr<tox::test::SimulatedNode>> nodes;
+    std::vector<tox::test::SimulatedNode::ToxPtr> toxes;
+    for (uint32_t i = 0; i < kPeers; ++i) {
+        nodes.push_back(sim.create_node());
+        toxes.push_back(nodes.back()->create_tox(opts.get()));
+        ASSERT_NE(toxes.back(), nullptr);
+    }
+    uint8_t dht_id[TOX_PUBLIC_KEY_SIZE];
+    tox_self_get_dht_id(toxes[0].get(), dht_id);
+    char ip[TOX_INET_ADDRSTRLEN];
+    ip_parse_addr(&nodes[0]->ip, ip, sizeof(ip));
+    const uint16_t port = tox_self_get_udp_port(toxes[0].get(), nullptr);
+    for (uint32_t i = 1; i < kPeers; ++i) {
+        ASSERT_TRUE(tox_bootstrap(toxes[i].get(), ip, port, dht_id, nullptr));
+    }
+
+    const auto run_until = [&](std::function<bool()> condition, uint64_t timeout_ms) {
+        sim.run_until(
+            [&]() {
+                for (const auto &tox : toxes) {
+                    tox_iterate(tox.get(), nullptr);
+                }
+                return condition();
+            },
+            timeout_ms);
+    };
+    const auto confirmed_peers = [&](uint32_t i) {
+        const GC_Chat *chat = gc_get_group(toxes[i]->m->group_handler, 0);
+        uint32_t count = 0;
+        if (chat == nullptr) {
+            return count;
+        }
+        for (uint32_t peer = 1; peer < chat->numpeers; ++peer) {
+            const GC_Connection *gconn = get_gc_connection(chat, peer);
+            if (gconn != nullptr && gconn->confirmed) {
+                ++count;
+            }
+        }
+        return count;
+    };
+    const auto any_connected = [&]() {
+        for (uint32_t i = 0; i < kPeers; ++i) {
+            if (confirmed_peers(i) > 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto all_connected = [&]() {
+        for (uint32_t i = 0; i < kPeers; ++i) {
+            if (confirmed_peers(i) != kPeers - 1) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    run_until([]() { return false; }, 10000);
+    const uint8_t name[] = "test";
+    ASSERT_NE(tox_group_new(toxes[0].get(), TOX_GROUP_PRIVACY_STATE_PUBLIC, name, sizeof(name) - 1,
+                  name, sizeof(name) - 1, nullptr),
+        UINT32_MAX);
+    uint8_t chat_id[TOX_GROUP_CHAT_ID_SIZE];
+    ASSERT_TRUE(tox_group_get_chat_id(toxes[0].get(), 0, chat_id, nullptr));
+    for (uint32_t i = 1; i < kPeers; ++i) {
+        Tox_Err_Group_Join err;
+        tox_group_join(toxes[i].get(), chat_id, name, sizeof(name) - 1, nullptr, 0, &err);
+        ASSERT_EQ(err, TOX_ERR_GROUP_JOIN_OK);
+    }
+
+    run_until(any_connected, 120000);
+    ASSERT_TRUE(any_connected());
+    run_until(all_connected, 2 * GC_PING_TIMEOUT * 1000);
+    for (uint32_t i = 0; i < kPeers; ++i) {
+        EXPECT_EQ(confirmed_peers(i), kPeers - 1) << "peer " << i;
+    }
+}
+
 }  // namespace
