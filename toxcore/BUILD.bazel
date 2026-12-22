@@ -993,6 +993,7 @@ cc_library(
     visibility = ["//c-toxcore/auto_tests:__pkg__"],
     deps = [
         ":DHT",
+        ":LAN_discovery",
         ":TCP_client",
         ":TCP_common",
         ":attributes",

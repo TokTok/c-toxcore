@@ -311,7 +311,7 @@ bool ip_is_local(const IP *ip)
     return ip->value.v6.uint64[0] == 0 && ip->value.v6.uint32[2] == 0 && ip->value.v6.uint32[3] == net_htonl(1);
 }
 
-static bool ip4_is_lan(const IP4 *_Nonnull ip4)
+static bool ip4_is_private(const IP4 *_Nonnull ip4)
 {
     /* 10.0.0.0 to 10.255.255.255 range. */
     if (ip4->uint8[0] == 10) {
@@ -328,20 +328,46 @@ static bool ip4_is_lan(const IP4 *_Nonnull ip4)
         return true;
     }
 
-    /* 169.254.1.0 to 169.254.254.255 range. */
-    if (ip4->uint8[0] == 169 && ip4->uint8[1] == 254 && ip4->uint8[2] != 0
-            && ip4->uint8[2] != 255) {
-        return true;
-    }
-
     /* RFC 6598: 100.64.0.0 to 100.127.255.255 (100.64.0.0/10)
      * (shared address space to stack another layer of NAT) */
     return (ip4->uint8[0] == 100) && ((ip4->uint8[1] & 0xC0) == 0x40);
 }
 
+bool ip_is_private(const IP *ip)
+{
+    if (ip->type == IP_TYPE_V4) {
+        return ip4_is_private(&ip->value.v4);
+    }
+
+    if (ip->type != IP_TYPE_V6) {
+        return false;
+    }
+
+    /* embedded IPv4-in-IPv6 */
+    if (ipv6_ipv4_in_v6(&ip->value.v6)) {
+        IP4 ip4;
+        ip4.uint32 = ip->value.v6.uint32[3];
+        return ip4_is_private(&ip4);
+    }
+
+    /* RFC 4193: `FC00::/7` (unique local addresses) */
+    return (ip->value.v6.uint8[0] & 0xFE) == 0xFC;
+}
+
+static bool ip4_is_lan(const IP4 *_Nonnull ip4)
+{
+    /* 169.254.0.0 to 169.254.255.255 range. */
+    if (ip4->uint8[0] == 169 && ip4->uint8[1] == 254) {
+        return true;
+    }
+
+    /* 0.0.0.0 to 0.255.255.255 range ("this network"). */
+    return ip4->uint8[0] == 0;
+}
+
 bool ip_is_lan(const IP *ip)
 {
-    if (ip_is_local(ip)) {
+    if (ip_is_local(ip) || ip_is_private(ip)) {
         return true;
     }
 
@@ -354,6 +380,11 @@ bool ip_is_lan(const IP *ip)
          * `FF02::1` is - according to RFC 4291 - multicast all-nodes link-local */
         if (((ip->value.v6.uint8[0] == 0xFF) && (ip->value.v6.uint8[1] < 3) && (ip->value.v6.uint8[15] == 1)) ||
                 ((ip->value.v6.uint8[0] == 0xFE) && ((ip->value.v6.uint8[1] & 0xC0) == 0x80))) {
+            return true;
+        }
+
+        /* unspecified address (::) */
+        if (ip->value.v6.uint64[0] == 0 && ip->value.v6.uint64[1] == 0) {
             return true;
         }
 

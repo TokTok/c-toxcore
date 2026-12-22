@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "DHT.h"
+#include "LAN_discovery.h"
 #include "TCP_client.h"
 #include "attributes.h"
 #include "ccompat.h"
@@ -1446,6 +1447,11 @@ int add_tcp_relay_connection(TCP_Connections *tcp_c, int connections_number, con
 
     if (tcp_connection_to_is_full(con_to)
             || online_tcp_connection_from_conn(con_to) >= RECOMMENDED_FRIEND_TCP_CONNECTIONS) {
+        return -1;
+    }
+
+    // Peers can send us any address. Loopback and link-local ones only work for the peer itself.
+    if (ip_is_lan(&ip_port->ip) && !ip_is_private(&ip_port->ip)) {
         return -1;
     }
 
