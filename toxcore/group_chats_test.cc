@@ -494,6 +494,150 @@ void fill_saved_peer(GC_SavedPeerInfo *peer)
     std::memset(peer->public_key, 0xcd, sizeof(peer->public_key));
 }
 
+// The host made Alice a moderator and Bob an observer. Then Alice made Bob a user
+// again.
+class GroupFormerModerator : public GroupHandshake {
+protected:
+    void SetUp() override
+    {
+        GroupHandshake::SetUp();
+        // We pass no user data, which the Tox callback needs.
+        gc_callback_moderation(tox_->m, nullptr);
+        ASSERT_TRUE(create_extended_keypair(&alice_pk_, &alice_sk_, rng()));
+        ASSERT_TRUE(create_extended_keypair(&bob_pk_, &bob_sk_, rng()));
+        alice_ = add_member(alice_pk_, alice_sk_);
+        const int bob = add_member(bob_pk_, bob_sk_);
+        ASSERT_EQ(set_role(alice_, GR_MODERATOR), 0);
+        ASSERT_EQ(set_role(bob, GR_OBSERVER), 0);
+        old_list_ = pack_list();
+        old_creds_ = moderation().sanctions_creds;
+        ASSERT_TRUE(as_alice([this] {
+            return sanctions_list_remove_observer(&moderation(), bob_pk_.enc, nullptr);
+        }));
+        ASSERT_TRUE(signed_by(alice_pk_.sig));
+    }
+
+    Moderation &moderation() { return chat_->moderation; }
+
+    int add_member(const Extended_Public_Key &pk, const Extended_Secret_Key &sk)
+    {
+        send_handshake(kGhRequest, pk, sk, pk.sig);
+        for (int i = 0; i < 5; ++i) {
+            tox_iterate(tox_, nullptr);
+        }
+        const int peer_number = get_peer_number_of_enc_pk(chat_, pk.enc, false);
+        GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+        EXPECT_NE(gconn, nullptr);
+        if (gconn != nullptr) {
+            gconn->confirmed = true;
+            gconn->handshaked = true;
+        }
+        return peer_number;
+    }
+
+    int set_role(int peer_number, Group_Role role)
+    {
+        return gc_set_peer_role(
+            tox_->m, chat_->group_number, chat_->group[peer_number].peer_id, role);
+    }
+
+    // Change our list as if we got it from Alice.
+    bool as_alice(const std::function<bool()> &change)
+    {
+        const Moderation self = moderation();
+        std::memcpy(moderation().self_public_sig_key, alice_pk_.sig, SIG_PUBLIC_KEY_SIZE);
+        moderation().self_secret_sig_key = alice_sk_.sig;
+        const bool result = change();
+        std::memcpy(
+            moderation().self_public_sig_key, self.self_public_sig_key, SIG_PUBLIC_KEY_SIZE);
+        moderation().self_secret_sig_key = self.self_secret_sig_key;
+        return result;
+    }
+
+    bool signed_by(const uint8_t *sig_pk)
+    {
+        return std::memcmp(moderation().sanctions_creds.sig_pk, sig_pk, SIG_PUBLIC_KEY_SIZE) == 0;
+    }
+
+    std::vector<uint8_t> pack_list()
+    {
+        const uint16_t num = moderation().num_sanctions;
+        std::vector<uint8_t> data(
+            sizeof(uint16_t) + num * MOD_SANCTION_PACKED_SIZE + MOD_SANCTIONS_CREDS_SIZE);
+        net_pack_u16(data.data(), num);
+        EXPECT_GT(
+            sanctions_list_pack(data.data() + sizeof(uint16_t), data.size() - sizeof(uint16_t),
+                moderation().sanctions, num, &moderation().sanctions_creds),
+            0);
+        return data;
+    }
+
+    // Any member may send us the list.
+    void receive_old_list()
+    {
+        EXPECT_TRUE(handle_gc_lossless_helper(tox_->m->group_handler, chat_, alice_,
+            old_list_.data(), old_list_.size(), GP_SANCTIONS_LIST, nullptr));
+    }
+
+    // Check whether we ask a peer with the old list for the state.
+    bool asks_for_state()
+    {
+        const GC_Connection *gconn = get_gc_connection(chat_, alice_);
+        return gconn != nullptr
+            && gc_make_sync_flags(chat_, gconn, chat_->peers_checksum, 0,
+                   chat_->shared_state.version, old_creds_.version, old_creds_.checksum,
+                   chat_->topic_info.version, chat_->topic_info.checksum)
+            != 0;
+    }
+
+    Extended_Public_Key alice_pk_{};
+    Extended_Secret_Key alice_sk_{};
+    Extended_Public_Key bob_pk_{};
+    Extended_Secret_Key bob_sk_{};
+    int alice_ = -1;
+    std::vector<uint8_t> old_list_;
+    Mod_Sanction_Creds old_creds_{};
+};
+
+TEST_F(GroupFormerModerator, ListCountsWhileModerator)
+{
+    EXPECT_FALSE(asks_for_state());
+    receive_old_list();
+    EXPECT_TRUE(signed_by(alice_pk_.sig));
+    EXPECT_EQ(moderation().num_sanctions, 0);
+}
+
+TEST_F(GroupFormerModerator, ListIsReplacedByAnOlderOne)
+{
+    ASSERT_TRUE(mod_list_remove_entry(&moderation(), alice_pk_.sig));
+    EXPECT_TRUE(asks_for_state());
+    receive_old_list();
+    EXPECT_EQ(moderation().sanctions_creds.version, old_creds_.version);
+    EXPECT_EQ(moderation().num_sanctions, 1);
+}
+
+TEST_F(GroupFormerModerator, ListWithTheirEntryIsReplacedByAnOlderOne)
+{
+    ASSERT_TRUE(as_alice([this] {
+        Mod_Sanction sanction;
+        return sanctions_list_make_entry(&moderation(), bob_pk_.enc, &sanction, SA_OBSERVER);
+    }));
+    ASSERT_TRUE(sanctions_list_make_creds(&moderation()));
+    ASSERT_FALSE(signed_by(alice_pk_.sig));
+
+    ASSERT_TRUE(mod_list_remove_entry(&moderation(), alice_pk_.sig));
+    receive_old_list();
+    EXPECT_EQ(moderation().sanctions_creds.version, old_creds_.version);
+}
+
+TEST_F(GroupFormerModerator, ListIsSignedAgainByTheFounder)
+{
+    const uint32_t version = moderation().sanctions_creds.version;
+    ASSERT_EQ(set_role(alice_, GR_USER), 0);
+    EXPECT_TRUE(signed_by(moderation().founder_public_sig_key));
+    EXPECT_EQ(moderation().sanctions_creds.version, version + 1);
+}
+
 // A saved-peers blob loaded from disk can describe more peers than the fixed
 // chat->saved_peers[GC_MAX_SAVED_PEERS] array holds. unpack_gc_saved_peers must
 // stop at the array bound rather than writing past it.

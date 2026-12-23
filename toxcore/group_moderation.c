@@ -553,7 +553,7 @@ bool sanctions_list_make_creds(Moderation *moderation)
  * - the signature for the hash was made by the owner of the public signature key.
  * - the received hash matches our own hash of the new sanctions list
  * - the received checksum matches the received hash
- * - the new version is >= our current version
+ * - the new version is >= our current version (if our list still counts)
  *
  * Returns true on success.
  */
@@ -589,7 +589,7 @@ static bool sanctions_creds_validate(const Moderation *_Nonnull moderation, cons
         return false;
     }
 
-    if (moderation->shared_state_version > 0) {
+    if (moderation->shared_state_version > 0 && sanctions_list_signed_by_mods(moderation)) {
         if ((creds->version < moderation->sanctions_creds.version)
                 && !(creds->version == 0 && moderation->sanctions_creds.version == UINT32_MAX)) {
             LOGGER_WARNING(moderation->log, "Invalid version");
@@ -603,6 +603,17 @@ static bool sanctions_creds_validate(const Moderation *_Nonnull moderation, cons
     }
 
     return true;
+}
+
+bool sanctions_list_signed_by_mods(const Moderation *moderation)
+{
+    for (uint16_t i = 0; i < moderation->num_sanctions; ++i) {
+        if (!mod_list_verify_sig_pk(moderation, moderation->sanctions[i].setter_public_sig_key)) {
+            return false;
+        }
+    }
+
+    return mod_list_verify_sig_pk(moderation, moderation->sanctions_creds.sig_pk);
 }
 
 bool sanctions_list_check_integrity(const Moderation *moderation, const Mod_Sanction_Creds *creds,
