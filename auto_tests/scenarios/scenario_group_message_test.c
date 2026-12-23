@@ -92,7 +92,7 @@ static void on_group_private_message(const Tox_Event_Group_Private_Message *even
     const uint8_t *msg = tox_event_group_private_message_get_message(event);
     size_t len = tox_event_group_private_message_get_message_length(event);
 
-    if (len == TEST_PRIVATE_MESSAGE_LEN && memcmp(msg, TEST_PRIVATE_MESSAGE, len) == 0) {
+    if (len == TOX_GROUP_MAX_MESSAGE_LENGTH && memcmp(msg, TEST_PRIVATE_MESSAGE, TEST_PRIVATE_MESSAGE_LEN) == 0) {
         state->private_message_received = true;
         tox_node_log(self, "Received private group message");
     }
@@ -173,7 +173,8 @@ static void peer1_script(ToxNode *self, void *ctx)
     WAIT_UNTIL(state->peer_joined);
 
     tox_group_send_message(tox, state->group_number, TOX_MESSAGE_TYPE_NORMAL, (const uint8_t *)TEST_MESSAGE, TEST_MESSAGE_LEN, nullptr);
-    tox_group_send_private_message(tox, state->group_number, state->peer_id, TOX_MESSAGE_TYPE_ACTION, (const uint8_t *)TEST_PRIVATE_MESSAGE, TEST_PRIVATE_MESSAGE_LEN, nullptr);
+    const uint8_t private_message[TOX_GROUP_MAX_MESSAGE_LENGTH] = TEST_PRIVATE_MESSAGE;
+    tox_group_send_private_message(tox, state->group_number, state->peer_id, TOX_MESSAGE_TYPE_ACTION, private_message, sizeof(private_message), nullptr);
 
     tox_group_send_custom_packet(tox, state->group_number, true, (const uint8_t *)TEST_CUSTOM_PACKET, TEST_CUSTOM_PACKET_LEN, nullptr);
     tox_group_send_custom_packet(tox, state->group_number, false, (const uint8_t *)TEST_CUSTOM_PACKET, TEST_CUSTOM_PACKET_LEN, nullptr);

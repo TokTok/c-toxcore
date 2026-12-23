@@ -50,6 +50,12 @@ protected:
         tox_callback_group_self_join(bob_.get(), [](Tox *, uint32_t, void *user_data) {
             static_cast<GroupLossless *>(user_data)->joined_ = true;
         });
+        tox_callback_group_message(bob_.get(),
+            [](Tox *, uint32_t, uint32_t, Tox_Message_Type, const uint8_t *message, size_t length,
+                uint32_t, void *user_data) {
+                static_cast<GroupLossless *>(user_data)->received_.emplace_back(
+                    reinterpret_cast<const char *>(message), length);
+            });
 
         const uint8_t group_name[] = "lossless";
         const uint8_t name[] = "alice";
@@ -136,6 +142,7 @@ protected:
     // Bob as Alice's client sees him.
     std::string bob_name_ = "bob";
     int bob_joins_ = 0;
+    std::vector<std::string> received_;
 };
 
 // Bob gets the second message first and keeps it until the first comes. His
@@ -169,6 +176,19 @@ TEST_F(GroupLossless, AcknowledgesAMessageHeldForAnEarlierOne)
 
     EXPECT_TRUE(lost_first);
     EXPECT_EQ(sends_of_second, 1);
+}
+
+TEST_F(GroupLossless, ReceivesMessagesAfterRejectingAFragmentedOne)
+{
+    // Longer than the maximum message.
+    const std::vector<uint8_t> invalid(2 * MAX_GC_MESSAGE_SIZE, GM_PLAIN_MESSAGE);
+    ASSERT_TRUE(
+        gcc_send_lossless_packet_fragments(gc_get_group(alice_->m->group_handler, alice_group_),
+            conn(alice_.get(), alice_group_), invalid.data(), invalid.size(), GP_BROADCAST));
+    send("hello");
+    run_for(10000);
+
+    EXPECT_EQ(received_, std::vector<std::string>{"hello"});
 }
 
 // Bob's client restarts with a new name before Alice times him out, so only
