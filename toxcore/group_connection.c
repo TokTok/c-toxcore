@@ -240,6 +240,11 @@ bool gcc_send_lossless_packet_fragments(const GC_Chat *chat, GC_Connection *gcon
     return true;
 }
 
+static bool is_key_rotation_response(const uint8_t *_Nullable data, uint16_t length, uint8_t packet_type)
+{
+    return packet_type == GP_KEY_ROTATION && data != nullptr && length > 0 && data[0] != 0;
+}
+
 bool gcc_handle_ack(const Logger *log, const Memory *mem, GC_Connection *gconn, uint64_t message_id)
 {
     uint16_t idx = gcc_get_array_index(message_id);
@@ -252,6 +257,10 @@ bool gcc_handle_ack(const Logger *log, const Memory *mem, GC_Connection *gconn, 
     if (array_entry->message_id != message_id) {  // wrap-around indicates a connection problem
         LOGGER_DEBUG(log, "Wrap-around on message %llu", (unsigned long long)message_id);
         return false;
+    }
+
+    if (is_key_rotation_response(array_entry->data, array_entry->data_length, array_entry->packet_type)) {
+        crypto_memzero(gconn->session_keys->previous_shared_key, sizeof(gconn->session_keys->previous_shared_key));
     }
 
     clear_array_entry(mem, array_entry);
@@ -654,8 +663,13 @@ int gcc_encrypt_and_send_lossless_packet(const GC_Chat *chat, GC_Connection *gco
         return -1;
     }
 
+    // The peer needs our response to compute the new key.
+    const uint8_t *const shared_key = is_key_rotation_response(data, length, packet_type)
+                                      ? gconn->session_keys->previous_shared_key
+                                      : gconn->session_keys->shared_key;
+
     const int enc_len = group_packet_wrap(
-                            chat->log, chat->mem, chat->rng, chat->self_public_key.enc, gconn->session_keys->shared_key, packet,
+                            chat->log, chat->mem, chat->rng, chat->self_public_key.enc, shared_key, packet,
                             packet_size, data, length, message_id, packet_type, NET_PACKET_GC_LOSSLESS);
 
     if (enc_len < 0) {

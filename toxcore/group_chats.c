@@ -3737,12 +3737,7 @@ static bool send_peer_key_rotation_request(const GC_Chat *_Nonnull chat, GC_Conn
     // Only the peer closest to the chat_id sends requests. This is to prevent both peers from sending
     // requests at the same time and ending up with a different resulting shared key
     if (!gconn->self_is_closer) {
-        // if this peer hasn't sent us a rotation request in a reasonable timeframe we drop their connection
-        if (mono_time_is_timeout(chat->mono_time, gconn->last_key_rotation, GC_KEY_ROTATION_TIMEOUT + GC_PING_TIMEOUT)) {
-            gcc_mark_for_deletion(gconn, chat->tcp_conn, GC_EXIT_TYPE_TIMEOUT, nullptr, 0);
-        }
-
-        return true;
+        return false;
     }
 
     uint8_t packet[1 + ENC_PUBLIC_KEY_SIZE];
@@ -4073,15 +4068,18 @@ static int handle_gc_key_exchange(const GC_Chat *_Nonnull chat, GC_Connection *_
 
     memcpy(response + 1, new_session_pk, ENC_PUBLIC_KEY_SIZE);
 
+    GC_Session_Keys *const old_session_keys = gconn->session_keys;
+    memcpy(new_session_keys->previous_shared_key, old_session_keys->shared_key, CRYPTO_SHARED_KEY_SIZE);
+    gconn->session_keys = new_session_keys;
+
     if (!send_lossless_group_packet(chat, gconn, response, sizeof(response), GP_KEY_ROTATION)) {
+        gconn->session_keys = old_session_keys;
         mem_delete(chat->secure_mem, new_session_keys);
         return -3;
     }
 
-    // save new keys AFTER sending response packet with old key
+    mem_delete(chat->secure_mem, old_session_keys);
     memcpy(gconn->session_public_key, new_session_pk, sizeof(gconn->session_public_key));
-    mem_delete(chat->secure_mem, gconn->session_keys);
-    gconn->session_keys = new_session_keys;
     memcpy(gconn->peer_session_public_key, sender_public_session_key, ENC_PUBLIC_KEY_SIZE);
 
     gconn->last_key_rotation = mono_time_get(chat->mono_time);

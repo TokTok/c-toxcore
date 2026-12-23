@@ -138,6 +138,34 @@ protected:
     int bob_joins_ = 0;
 };
 
+TEST_F(GroupLossless, RotatesSessionKeysWhenTheResponseIsLost)
+{
+    GC_Connection *alice_conn = conn(alice_.get(), alice_group_);
+    GC_Connection *bob_conn = conn(bob_.get(), bob_group_);
+    const bool alice_asks = alice_conn->self_is_closer;
+    const SimulatedNode &asking_node = alice_asks ? *alice_node_ : *bob_node_;
+    const auto key = [](const GC_Connection *gconn) {
+        const uint8_t *shared_key = gconn->session_keys->shared_key;
+        return std::vector<uint8_t>(shared_key, shared_key + CRYPTO_SHARED_KEY_SIZE);
+    };
+    const std::vector<uint8_t> old_key = key(alice_conn);
+
+    bool lost_response = false;
+    drop_ = [&](const tox::test::Packet &p) {
+        return is_group_packet(p, NET_PACKET_GC_LOSSLESS, asking_node)
+            && !std::exchange(lost_response, true);
+    };
+
+    // The 5 minutes are over for the responding peer first.
+    (alice_asks ? alice_conn : bob_conn)->last_key_rotation -= 295;
+    (alice_asks ? bob_conn : alice_conn)->last_key_rotation -= 300;
+    run_for(20000);
+
+    EXPECT_TRUE(lost_response);
+    EXPECT_NE(key(alice_conn), old_key);
+    EXPECT_EQ(key(alice_conn), key(bob_conn));
+}
+
 // Bob gets the second message first and keeps it until the first comes. His
 // ack then stops Alice from sending it again.
 TEST_F(GroupLossless, AcknowledgesAMessageHeldForAnEarlierOne)

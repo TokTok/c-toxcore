@@ -102,6 +102,7 @@ typedef struct GC_Message_Array_Entry {
 typedef struct GC_Session_Keys {
     uint8_t     secret_key[ENC_SECRET_KEY_SIZE];   /* self session secret key for this peer */
     uint8_t     shared_key[CRYPTO_SHARED_KEY_SIZE];  /* made with our session sk and peer's session pk */
+    uint8_t     previous_shared_key[CRYPTO_SHARED_KEY_SIZE];  /* used for our key rotation response until it's acked */
 } GC_Session_Keys;
 
 typedef struct GC_Connection {
