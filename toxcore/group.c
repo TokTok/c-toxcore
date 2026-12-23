@@ -2470,10 +2470,6 @@ static int handle_send_peers(Group_Chats *_Nonnull g_c, uint32_t groupnumber, co
 
         const int peer_index = addpeer(g_c, groupnumber, d, d + CRYPTO_PUBLIC_KEY_SIZE, peer_num, userdata, false, true);
 
-        if (peer_index == -1) {
-            return -1;
-        }
-
         d += CRYPTO_PUBLIC_KEY_SIZE * 2;
         const uint8_t name_length = *d;
         d += 1;
@@ -2482,7 +2478,8 @@ static int handle_send_peers(Group_Chats *_Nonnull g_c, uint32_t groupnumber, co
             return -1;
         }
 
-        if (!g->group[peer_index].nick_updated) {
+        // Frozen peers have no index. We still need the peers after them.
+        if (peer_index != -1 && !g->group[peer_index].nick_updated) {
             setnick(g_c, groupnumber, peer_index, d, name_length, userdata, true);
         }
 
