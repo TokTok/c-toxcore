@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -36,6 +37,7 @@ constexpr uint8_t kGhRequest = 0x00;
 constexpr uint8_t kGhResponse = 0x01;
 constexpr uint8_t kHsInviteRequest = 0x00;
 constexpr uint8_t kHjPublic = 0x00;
+constexpr uint8_t kGfPeers = 0x01;
 
 // Handshakes from new peers go straight into the host's UDP socket.
 class GroupHandshake : public ::testing::Test {
@@ -370,6 +372,133 @@ TEST_F(GroupInviteAccepted, KeepsTheInvitedPeerUntilItsAddressIsKnown)
     ASSERT_NE(gconn, nullptr);
     EXPECT_FALSE(gconn->pending_delete);
     EXPECT_EQ(gconn->friend_number, static_cast<int>(friend_number_));
+}
+
+// We answer sync requests from a peer only once in 12 seconds.
+class GroupNewPeer : public GroupHandshake {
+protected:
+    void SetUp() override
+    {
+        GroupHandshake::SetUp();
+        // We pass no user data, which the Tox callback needs.
+        gc_callback_peer_join(tox_->m, nullptr);
+        alice_ = add_peer();
+        bob_ = add_peer();
+    }
+
+    int add_peer()
+    {
+        uint8_t pk[ENC_PUBLIC_KEY_SIZE];
+        random_bytes(rng(), pk, sizeof(pk));
+        const int peer_number = peer_add(chat_, &sender_, pk);
+        connection(peer_number).handshaked = true;
+        return peer_number;
+    }
+
+    GC_Connection &connection(int peer_number)
+    {
+        GC_Connection *gconn = get_gc_connection(chat_, peer_number);
+        if (gconn == nullptr) {
+            std::abort();
+        }
+        return *gconn;
+    }
+
+    void receive(int from, const std::vector<uint8_t> &data, uint8_t packet_type)
+    {
+        EXPECT_TRUE(handle_gc_lossless_helper(
+            tox_->m->group_handler, chat_, from, data.data(), data.size(), packet_type, nullptr));
+    }
+
+    void asks_for_peers(int peer_number) { receive(peer_number, {0, kGfPeers}, GP_SYNC_REQUEST); }
+
+    void joins(int peer_number)
+    {
+        std::vector<uint8_t> info(sizeof(uint16_t) + MAX_GC_NICK_SIZE + 1);
+        info[1] = 1;
+        info[2] = 'a';
+        receive(peer_number, info, GP_PEER_INFO_RESPONSE);
+        EXPECT_TRUE(connection(peer_number).confirmed);
+    }
+
+    int count_sent(int to, uint8_t packet_type, const uint8_t *_Nullable pk)
+    {
+        const GC_Message_Array_Entry *queue = connection(to).send_array;
+        if (queue == nullptr) {
+            return 0;
+        }
+        return std::count_if(queue, queue + GCC_BUFFER_SIZE, [&](const auto &entry) {
+            return entry.packet_type == packet_type
+                && (pk == nullptr
+                    || (entry.data_length > ENC_PUBLIC_KEY_SIZE
+                        && std::memcmp(entry.data, pk, ENC_PUBLIC_KEY_SIZE) == 0));
+        });
+    }
+
+    // Counts how many times we sent one peer to another.
+    int times_sent(int peer_number, int to)
+    {
+        return count_sent(to, GP_SYNC_RESPONSE, connection(peer_number).addr.public_key.enc);
+    }
+
+    int alice_ = -1;
+    int bob_ = -1;
+};
+
+TEST_F(GroupNewPeer, IsSentToAPeerThatJoinsAtTheSameTime)
+{
+    asks_for_peers(alice_);
+    asks_for_peers(bob_);
+    joins(bob_);
+    EXPECT_EQ(times_sent(bob_, alice_), 1);
+    joins(alice_);
+    EXPECT_EQ(times_sent(alice_, bob_), 0);
+}
+
+TEST_F(GroupNewPeer, IsNotSentToPeersInItsPeerList)
+{
+    asks_for_peers(alice_);
+    joins(alice_);
+    asks_for_peers(bob_);
+    EXPECT_EQ(times_sent(alice_, bob_), 1);
+    joins(bob_);
+    EXPECT_EQ(times_sent(bob_, alice_), 0);
+}
+
+TEST_F(GroupNewPeer, IsSentAfterJoiningThroughAnotherPeer)
+{
+    asks_for_peers(alice_);
+    joins(alice_);
+    joins(bob_);
+    EXPECT_EQ(times_sent(bob_, alice_), 1);
+
+    // Alice can ask us again now.
+    const int carol = add_peer();
+    connection(alice_).last_sync_response -= GC_PING_TIMEOUT;
+    joins(carol);
+    EXPECT_EQ(times_sent(carol, alice_), 0);
+}
+
+// We and Alice found each other before we got into the group. Bob is a member.
+TEST_F(GroupNewPeer, ExchangesPeerInfoWhenAnotherPeerSendsIt)
+{
+    GC_Announce announce{};
+    std::memcpy(
+        announce.peer_public_key, connection(alice_).addr.public_key.enc, ENC_PUBLIC_KEY_SIZE);
+    announce.ip_port_is_set = true;
+    announce.ip_port = sender_;
+    std::vector<uint8_t> data(GCA_ANNOUNCE_MAX_SIZE);
+    const int length = gca_pack_announce(chat_->log, data.data(), data.size(), &announce);
+    ASSERT_GT(length, 0);
+    data.resize(length);
+
+    connection(bob_).sync_requested = true;
+    EXPECT_EQ(count_sent(alice_, GP_PEER_INFO_RESPONSE, nullptr), 0);
+    receive(bob_, data, GP_SYNC_RESPONSE);
+    EXPECT_EQ(count_sent(alice_, GP_PEER_INFO_RESPONSE, nullptr), 1);
+    // Once is enough.
+    receive(bob_, data, GP_SYNC_RESPONSE);
+    EXPECT_EQ(count_sent(alice_, GP_PEER_INFO_RESPONSE, nullptr), 1);
 }
 
 class GroupSyncFlood : public GroupHandshake {
