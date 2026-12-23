@@ -881,7 +881,8 @@ bool sanctions_list_make_entry(Moderation *moderation, const uint8_t *public_key
 
     return true;
 }
-uint16_t sanctions_list_replace_sig(Moderation *moderation, const uint8_t *public_sig_key)
+
+bool sanctions_list_replace_sig(Moderation *moderation, const uint8_t *public_sig_key)
 {
     uint16_t count = 0;
 
@@ -900,13 +901,13 @@ uint16_t sanctions_list_replace_sig(Moderation *moderation, const uint8_t *publi
         ++count;
     }
 
-    if (count > 0) {
-        if (!sanctions_list_make_creds(moderation)) {
-            return 0;
-        }
+    const Mod_Sanction_Creds *creds = &moderation->sanctions_creds;
+
+    if (count > 0 || memcmp(public_sig_key, creds->sig_pk, SIG_PUBLIC_KEY_SIZE) == 0) {
+        return sanctions_list_make_creds(moderation);
     }
 
-    return count;
+    return false;
 }
 
 void sanctions_list_cleanup(Moderation *moderation)

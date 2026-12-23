@@ -3401,9 +3401,9 @@ static bool broadcast_gc_sanctions_list(const GC_Chat *_Nonnull chat)
  */
 static bool update_gc_sanctions_list(GC_Chat *chat, const uint8_t *public_sig_key)
 {
-    const uint16_t num_replaced = sanctions_list_replace_sig(&chat->moderation, public_sig_key);
+    const bool is_modified = sanctions_list_replace_sig(&chat->moderation, public_sig_key);
 
-    if (num_replaced == 0) {
+    if (!is_modified) {
         return true;
     }
 

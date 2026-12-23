@@ -253,13 +253,16 @@ bool sanctions_list_entry_exists(const Moderation *_Nonnull moderation, const Mo
  */
 bool sanctions_list_remove_observer(Moderation *_Nonnull moderation, const uint8_t *_Nonnull public_key,
                                     const Mod_Sanction_Creds *_Nullable creds);
+
 /** @brief Replaces all sanctions list signatures made by public_sig_key with the caller's.
+ * If 1 or more signatures are successfully replaced, or if `public_sig_key` matches sig_pk
+ * in the sanctions credentials, the credentials are updated and re-signed by the caller.
  *
  * This is called whenever the founder demotes a moderator.
  *
- * Returns the number of entries re-signed.
+ * @return true if sanctions list is modified or credentials are re-signed.
  */
-uint16_t sanctions_list_replace_sig(Moderation *_Nonnull moderation, const uint8_t *_Nonnull public_sig_key);
+bool sanctions_list_replace_sig(Moderation *_Nonnull moderation, const uint8_t *_Nonnull public_sig_key);
 
 void sanctions_list_cleanup(Moderation *_Nonnull moderation);
 
