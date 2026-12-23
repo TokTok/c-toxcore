@@ -145,6 +145,81 @@ protected:
     std::vector<std::string> received_;
 };
 
+class GroupKeyRotation : public GroupLossless, public ::testing::WithParamInterface<int> {
+protected:
+    void SetUp() override
+    {
+        GroupLossless::SetUp();
+        tox_callback_group_message(alice_.get(), count_message);
+        tox_callback_group_message(bob_.get(), count_message);
+        tox_callback_group_peer_exit(alice_.get(), count_exit);
+        tox_callback_group_peer_exit(bob_.get(), count_exit);
+    }
+
+    static void count_message(Tox *, uint32_t, uint32_t, Tox_Message_Type, const uint8_t *, size_t,
+        uint32_t, void *user_data)
+    {
+        ++static_cast<GroupKeyRotation *>(user_data)->messages_;
+    }
+
+    static void count_exit(Tox *, uint32_t, uint32_t, Tox_Group_Exit_Type, const uint8_t *, size_t,
+        const uint8_t *, size_t, void *user_data)
+    {
+        ++static_cast<GroupKeyRotation *>(user_data)->exits_;
+    }
+
+    static std::vector<uint8_t> shared_key(const GC_Connection *gconn)
+    {
+        const uint8_t *key = gconn->session_keys->shared_key;
+        return std::vector<uint8_t>(key, key + CRYPTO_SHARED_KEY_SIZE);
+    }
+
+    int messages_ = 0;
+    int exits_ = 0;
+};
+
+TEST_P(GroupKeyRotation, SurvivesALostPacket)
+{
+    GC_Connection *alice_conn = conn(alice_.get(), alice_group_);
+    GC_Connection *bob_conn = conn(bob_.get(), bob_group_);
+    GC_Connection *asking = alice_conn->self_is_closer ? alice_conn : bob_conn;
+    GC_Connection *answering = alice_conn->self_is_closer ? bob_conn : alice_conn;
+    const std::vector<uint8_t> old_key = shared_key(alice_conn);
+
+    // The 5 minutes are over for the answering peer first.
+    asking->last_key_rotation -= 295;
+    answering->last_key_rotation -= 300;
+    run_until([&]() { return asking->pending_key_rotation_request; }, 10000);
+    ASSERT_TRUE(asking->pending_key_rotation_request);
+
+    int packets = 0;
+    drop_ = [&](const tox::test::Packet &p) {
+        return (is_group_packet(p, NET_PACKET_GC_LOSSLESS, *alice_node_)
+                   || is_group_packet(p, NET_PACKET_GC_LOSSLESS, *bob_node_)
+                   || is_group_packet(p, NET_PACKET_GC_LOSSY, *alice_node_)
+                   || is_group_packet(p, NET_PACKET_GC_LOSSY, *bob_node_))
+            && packets++ == GetParam();
+    };
+
+    const uint8_t message[] = {'a'};
+    tox_group_send_message(
+        alice_.get(), alice_group_, TOX_MESSAGE_TYPE_NORMAL, message, sizeof(message), nullptr);
+    tox_group_send_message(
+        bob_.get(), bob_group_, TOX_MESSAGE_TYPE_NORMAL, message, sizeof(message), nullptr);
+    // Longer than we wait for an ack.
+    run_for(70000);
+
+    EXPECT_EQ(exits_, 0);
+    EXPECT_EQ(messages_, 2);
+    ASSERT_NE(conn(alice_.get(), alice_group_), nullptr);
+    ASSERT_NE(conn(bob_.get(), bob_group_), nullptr);
+    EXPECT_NE(shared_key(conn(alice_.get(), alice_group_)), old_key);
+    EXPECT_EQ(
+        shared_key(conn(alice_.get(), alice_group_)), shared_key(conn(bob_.get(), bob_group_)));
+}
+
+INSTANTIATE_TEST_SUITE_P(Packets, GroupKeyRotation, ::testing::Range(0, 10));
+
 // Bob gets the second message first and keeps it until the first comes. His
 // ack then stops Alice from sending it again.
 TEST_F(GroupLossless, AcknowledgesAMessageHeldForAnEarlierOne)

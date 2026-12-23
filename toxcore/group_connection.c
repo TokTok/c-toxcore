@@ -718,6 +718,9 @@ int gcc_encrypt_and_send_lossless_packet(const GC_Chat *chat, GC_Connection *gco
 
 bool gcc_make_session_shared_key(GC_Connection *gconn, const uint8_t *sender_pk)
 {
+    gconn->has_old_shared_key = false;
+    gconn->has_new_shared_key = false;
+
     if (encrypt_precompute(sender_pk, gconn->session_keys->secret_key, gconn->session_keys->shared_key) != 0) {
         return false;
     }

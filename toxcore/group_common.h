@@ -103,6 +103,7 @@ typedef struct GC_Message_Array_Entry {
 typedef struct GC_Session_Keys {
     uint8_t     secret_key[ENC_SECRET_KEY_SIZE];   /* self session secret key for this peer */
     uint8_t     shared_key[CRYPTO_SHARED_KEY_SIZE];  /* made with our session sk and peer's session pk */
+    uint8_t     other_shared_key[CRYPTO_SHARED_KEY_SIZE];  /* the old or new shared key during a key rotation */
 } GC_Session_Keys;
 
 typedef struct GC_Connection {
@@ -160,6 +161,8 @@ typedef struct GC_Connection {
 
     uint64_t    last_key_rotation;  /* the last time we rotated session keys for this peer */
     bool        pending_key_rotation_request;
+    bool        has_old_shared_key;  /* true if the peer may still use the old key, which is in `other_shared_key` */
+    bool        has_new_shared_key;  /* true if we use the key in `other_shared_key` once the peer does */
 
     bool        pending_delete;  /* true if this peer has been marked for deletion */
     bool        delete_this_iteration;  /* true if this peer should be deleted this do_gc() iteration*/
