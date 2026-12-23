@@ -2429,10 +2429,15 @@ uint16_t gc_make_sync_flags(const GC_Chat *chat, const GC_Connection *gconn, uin
         // depends on which peers the sender is connected to, and syncing
         // doesn't change that.
         const bool roles_checksum_news = !gconn->roles_checksum_synced || roles_checksum != gconn->synced_roles_checksum;
+        // Our list can have a higher version than the right one if we got it
+        // from a moderator who had already lost that role. Keep asking then,
+        // because we ignore the right one until we know about the demotion.
+        const bool ours_counts = sanctions_list_signed_by_mods(&chat->moderation);
 
         if ((sstate_version > chat->shared_state.version || screds_version > chat->moderation.sanctions_creds.version)
                 || (screds_version == chat->moderation.sanctions_creds.version
-                    && roles_checksum != self_roles_checksum && roles_checksum_news)) {
+                    && roles_checksum != self_roles_checksum && roles_checksum_news)
+                || (roles_checksum != self_roles_checksum && !ours_counts)) {
             sync_flags |= GF_STATE;
         }
     }
@@ -3221,13 +3226,15 @@ static int handle_gc_sanctions_list(const GC_Session *_Nonnull c, GC_Chat *_Nonn
         return handle_gc_sanctions_list_error(chat);
     }
 
-    if (creds.version < chat->moderation.sanctions_creds.version) {
+    const bool ours_counts = sanctions_list_signed_by_mods(&chat->moderation);
+
+    if (ours_counts && creds.version < chat->moderation.sanctions_creds.version) {
         mem_delete(chat->mem, sanctions);
         return 0;
     }
 
     // this may occur if two mods change the sanctions list at the exact same time
-    if (creds.version == chat->moderation.sanctions_creds.version
+    if (ours_counts && creds.version == chat->moderation.sanctions_creds.version
             && creds.checksum <= chat->moderation.sanctions_creds.checksum) {
         mem_delete(chat->mem, sanctions);
         return 0;
@@ -3397,14 +3404,24 @@ static bool broadcast_gc_sanctions_list(const GC_Chat *_Nonnull chat)
 /** @brief Re-signs all sanctions list entries signed by public_sig_key and broadcasts
  * the updated sanctions list to all group peers.
  *
+ * Also does this if public_sig_key only signed the list as a whole. New peers couldn't
+ * verify it anymore.
+ *
  * Returns true on success.
  */
 static bool update_gc_sanctions_list(GC_Chat *chat, const uint8_t *public_sig_key)
 {
+    const bool signed_list = memcmp(chat->moderation.sanctions_creds.sig_pk, public_sig_key, SIG_PUBLIC_KEY_SIZE) == 0;
     const uint16_t num_replaced = sanctions_list_replace_sig(&chat->moderation, public_sig_key);
 
     if (num_replaced == 0) {
-        return true;
+        if (!signed_list) {
+            return true;
+        }
+
+        if (!sanctions_list_make_creds(&chat->moderation)) {
+            return false;
+        }
     }
 
     return broadcast_gc_sanctions_list(chat);
