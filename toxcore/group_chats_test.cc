@@ -516,6 +516,19 @@ protected:
         });
     }
 
+    std::vector<uint8_t> announce_of_new_peer()
+    {
+        GC_Announce announce{};
+        random_bytes(rng(), announce.peer_public_key, ENC_PUBLIC_KEY_SIZE);
+        announce.ip_port_is_set = true;
+        announce.ip_port = sender_;
+        std::vector<uint8_t> data(GCA_ANNOUNCE_MAX_SIZE);
+        const int length = gca_pack_announce(chat_->log, data.data(), data.size(), &announce);
+        EXPECT_GT(length, 0);
+        data.resize(std::max(length, 0));
+        return data;
+    }
+
     // Counts how many times we sent one peer to another.
     int times_sent(int peer_number, int to)
     {
@@ -568,6 +581,27 @@ TEST_F(GroupNewPeer, IsNotSentToMembersWhenWeJoin)
     asks_for_peers(alice_);
     joins(bob_);
     EXPECT_EQ(times_sent(bob_, alice_), 0);
+}
+
+// Bob is a member. He lets us in and sends us three others.
+TEST_F(GroupNewPeer, GetsOurInfoOnce)
+{
+    receive(bob_, {}, GP_INVITE_RESPONSE);
+    for (int i = 0; i < 3; ++i) {
+        receive(bob_, announce_of_new_peer(), GP_SYNC_RESPONSE);
+    }
+    tox_iterate(tox_, nullptr);
+    EXPECT_EQ(count_sent(bob_, GP_PEER_INFO_RESPONSE, nullptr), 1);
+    EXPECT_EQ(count_sent(bob_, GP_PEER_INFO_REQUEST, nullptr), 1);
+}
+
+// Bob comes back before he times out.
+TEST_F(GroupNewPeer, GetsOurInfoAgainAfterARestart)
+{
+    connection(bob_).confirmed = true;
+    receive(bob_, {}, GP_INVITE_RESPONSE);
+    tox_iterate(tox_, nullptr);
+    EXPECT_EQ(count_sent(bob_, GP_PEER_INFO_RESPONSE, nullptr), 1);
 }
 
 // We and Alice found each other before we got into the group. Bob is a member.

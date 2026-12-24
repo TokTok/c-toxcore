@@ -1910,10 +1910,6 @@ static int handle_gc_sync_response(const GC_Session *_Nonnull c, GC_Chat *_Nonnu
         return -1;
     }
 
-    if (!send_gc_peer_exchange(chat, gconn)) {
-        LOGGER_WARNING(chat->log, "Failed to send peer exchange on sync response");
-    }
-
     self_joined(c, chat, userdata);
 
     return 0;
@@ -2297,11 +2293,8 @@ static bool send_gc_invite_response(const GC_Chat *_Nonnull chat, GC_Connection 
  */
 static int handle_gc_invite_response(GC_Chat *_Nonnull chat, GC_Connection *_Nonnull gconn)
 {
-    // Another peer accepted us first, and syncs us. We only exchange peer info with this one.
-    if (gc_sync_request_limited(chat)) {
-        gconn->needs_peer_exchange = !gconn->confirmed;
-        return 0;
-    }
+    // After a restart, the peer doesn't know us any more.
+    gconn->needs_peer_exchange = true;
 
     const uint16_t flags = GF_PEERS | GF_TOPIC | GF_STATE;
 
@@ -2948,6 +2941,11 @@ static int handle_gc_peer_info_response(const GC_Session *_Nonnull c, GC_Chat *_
 
     const bool was_confirmed = gconn->confirmed;
     gconn->confirmed = true;
+
+    // Introduce ourselves first. Peers ignore messages from unknown peers.
+    if (!was_confirmed && !send_self_to_peer(chat, gconn)) {
+        LOGGER_WARNING(chat->log, "Failed to send our info to a new peer");
+    }
 
     if (was_confirmed && new_nick && c->nick_change != nullptr) {
         c->nick_change(c->messenger, chat->group_number, peer->peer_id, peer->nick, peer->nick_length, userdata);
@@ -7135,7 +7133,7 @@ static void do_peer_connections(const GC_Session *_Nonnull c, GC_Chat *_Nonnull 
         if (gconn->needs_peer_exchange && chat->connection_state == CS_CONNECTED) {
             gconn->needs_peer_exchange = false;
 
-            if (!gconn->confirmed && !send_gc_peer_exchange(chat, gconn)) {
+            if (!send_gc_peer_exchange(chat, gconn)) {
                 LOGGER_WARNING(chat->log, "Failed to send peer exchange to a peer that accepted us");
             }
         }

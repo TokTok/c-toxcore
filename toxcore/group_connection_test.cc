@@ -266,6 +266,33 @@ TEST_F(GroupLossless, ReceivesMessagesAfterRejectingAFragmentedOne)
     EXPECT_EQ(received_, std::vector<std::string>{"hello"});
 }
 
+// Alice sends a message when Bob joins. We drop his request for peer info.
+TEST_F(GroupLossless, ReceivesAMessageSentWhenHeJoins)
+{
+    ASSERT_TRUE(tox_group_leave(bob_.get(), bob_group_, nullptr, 0, nullptr));
+    run_for(5000);
+    ASSERT_EQ(conn(alice_.get(), alice_group_), nullptr);
+
+    watch_bob();
+    bool got_info = false;
+    bool lost = false;
+    drop_ = [&](const tox::test::Packet &p) {
+        if (lost || !is_group_packet(p, NET_PACKET_GC_LOSSLESS, *alice_node_)) {
+            return false;
+        }
+        lost = got_info;
+        got_info = got_info || p.data.size() > MAX_GC_NICK_SIZE;
+        return lost;
+    };
+    ASSERT_TRUE(tox_group_invite_friend(alice_.get(), alice_group_, 0, nullptr));
+    run_until([&]() { return bob_joins_ == 1; }, 20000);
+    send("welcome");
+    run_for(20000);
+
+    EXPECT_TRUE(lost);
+    EXPECT_EQ(received_, std::vector<std::string>{"welcome"});
+}
+
 // Bob's client restarts with a new name before Alice times him out, so only
 // his peer info carries it.
 TEST_F(GroupLossless, ReportsANameChangedWhileAway)
