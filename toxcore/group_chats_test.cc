@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1290,6 +1291,190 @@ TEST(GroupNetwork, KeepsNewPeersAfterARestart)
     ASSERT_TRUE(run_until(bob_has_alice, 60000));
     EXPECT_FALSE(
         run_until([&]() { return !bob_has_alice(); }, 2 * GC_CONFIRMED_PEER_TIMEOUT * 1000));
+}
+
+// Alice has a group. Bob can't join it on the first try.
+class GroupJoinRetry : public ::testing::Test {
+protected:
+    struct Client {
+        std::unique_ptr<tox::test::SimulatedNode> node;
+        tox::test::SimulatedNode::ToxPtr tox;
+        std::vector<uint8_t> saved;
+        std::vector<uint8_t> invite;
+        int joined = 0;
+        int refused = 0;
+    };
+
+    void SetUp() override
+    {
+        sim_.net().add_filter([this](const tox::test::Packet &p) {
+            return !drop_group_packets_ || p.is_tcp || p.data.empty()
+                || p.data[0] < NET_PACKET_GC_HANDSHAKE || p.data[0] > NET_PACKET_GC_LOSSY;
+        });
+        for (Client *client : {&dht_, &alice_, &bob_}) {
+            client->node = sim_.create_node();
+            start(*client);
+        }
+        befriend(alice_, bob_);
+        befriend(bob_, alice_);
+        ASSERT_TRUE(run_until([this]() { return connected(alice_) && connected(bob_); }));
+    }
+
+    // Create a client and load the data we saved before.
+    void start(Client &client)
+    {
+        std::unique_ptr<Tox_Options, decltype(&tox_options_free)> opts(
+            tox_options_new(nullptr), tox_options_free);
+        tox_options_set_ipv6_enabled(opts.get(), false);
+        tox_options_set_local_discovery_enabled(opts.get(), false);
+        tox_options_set_experimental_groups_persistence(opts.get(), true);
+        if (!client.saved.empty()) {
+            tox_options_set_savedata_type(opts.get(), TOX_SAVEDATA_TYPE_TOX_SAVE);
+            tox_options_set_savedata_data(opts.get(), client.saved.data(), client.saved.size());
+        }
+        client.tox = client.node->create_tox(opts.get());
+        ASSERT_NE(client.tox, nullptr);
+
+        uint8_t dht_id[TOX_PUBLIC_KEY_SIZE];
+        tox_self_get_dht_id(dht_.tox.get(), dht_id);
+        char ip[TOX_INET_ADDRSTRLEN];
+        ip_parse_addr(&dht_.node->ip, ip, sizeof(ip));
+        tox_bootstrap(
+            client.tox.get(), ip, tox_self_get_udp_port(dht_.tox.get(), nullptr), dht_id, nullptr);
+
+        tox_callback_group_invite(client.tox.get(),
+            [](Tox *, uint32_t, const uint8_t *data, size_t length, const uint8_t *, size_t,
+                void *self) { static_cast<Client *>(self)->invite.assign(data, data + length); });
+        tox_callback_group_self_join(client.tox.get(),
+            [](Tox *, uint32_t, void *self) { ++static_cast<Client *>(self)->joined; });
+        tox_callback_group_join_fail(
+            client.tox.get(), [](Tox *, uint32_t, Tox_Group_Join_Fail, void *self) {
+                ++static_cast<Client *>(self)->refused;
+            });
+    }
+
+    static void stop(Client &client)
+    {
+        client.saved.resize(tox_get_savedata_size(client.tox.get()));
+        tox_get_savedata(client.tox.get(), client.saved.data());
+        client.tox.reset();
+    }
+
+    static void befriend(const Client &from, const Client &to)
+    {
+        uint8_t public_key[TOX_PUBLIC_KEY_SIZE];
+        tox_self_get_public_key(to.tox.get(), public_key);
+        tox_friend_add_norequest(from.tox.get(), public_key, nullptr);
+    }
+
+    static bool connected(const Client &client)
+    {
+        return tox_friend_get_connection_status(client.tox.get(), 0, nullptr)
+            != TOX_CONNECTION_NONE;
+    }
+
+    bool run_until(const std::function<bool()> &condition, uint64_t timeout_ms = 60000)
+    {
+        sim_.run_until(
+            [&]() {
+                for (Client *client : {&dht_, &alice_, &bob_}) {
+                    if (client->tox != nullptr) {
+                        tox_iterate(client->tox.get(), client);
+                    }
+                }
+                return condition();
+            },
+            timeout_ms);
+        return condition();
+    }
+
+    void run_for(uint64_t ms)
+    {
+        run_until([]() { return false; }, ms);
+    }
+
+    uint32_t new_group(Tox_Group_Privacy_State privacy_state)
+    {
+        return tox_group_new(
+            alice_.tox.get(), privacy_state, kName, sizeof(kName), kName, sizeof(kName), nullptr);
+    }
+
+    void invite_bob(uint32_t group_number)
+    {
+        bob_.invite.clear();
+        ASSERT_TRUE(tox_group_invite_friend(alice_.tox.get(), group_number, 0, nullptr));
+        ASSERT_TRUE(run_until([this]() { return !bob_.invite.empty(); }))
+            << "Bob didn't get the invite";
+    }
+
+    void accept_invite(const std::string &password)
+    {
+        Tox_Err_Group_Invite_Accept err;
+        tox_group_invite_accept(bob_.tox.get(), 0, bob_.invite.data(), bob_.invite.size(), kName,
+            sizeof(kName), reinterpret_cast<const uint8_t *>(password.data()), password.size(),
+            &err);
+        ASSERT_EQ(err, TOX_ERR_GROUP_INVITE_ACCEPT_OK);
+    }
+
+    static constexpr uint8_t kName[] = {'t', 'e', 's', 't'};
+    tox::test::Simulation sim_{1};
+    Client dht_;
+    Client alice_;
+    Client bob_;
+    bool drop_group_packets_ = false;
+};
+
+TEST_F(GroupJoinRetry, StaysInAGroupWhereNobodyWasOnline)
+{
+    const uint32_t group_number = new_group(TOX_GROUP_PRIVACY_STATE_PUBLIC);
+    uint8_t chat_id[TOX_GROUP_CHAT_ID_SIZE];
+    ASSERT_TRUE(tox_group_get_chat_id(alice_.tox.get(), group_number, chat_id, nullptr));
+    stop(alice_);
+
+    Tox_Err_Group_Join err;
+    tox_group_join(bob_.tox.get(), chat_id, kName, sizeof(kName), nullptr, 0, &err);
+    ASSERT_EQ(err, TOX_ERR_GROUP_JOIN_OK);
+    run_for(20000);
+    stop(bob_);
+    start(bob_);
+    EXPECT_EQ(tox_group_get_group_list_size(bob_.tox.get()), 1);
+
+    start(alice_);
+    EXPECT_TRUE(run_until([this]() { return bob_.joined > 0; }));
+}
+
+TEST_F(GroupJoinRetry, ConnectsToTheInviterLater)
+{
+    invite_bob(new_group(TOX_GROUP_PRIVACY_STATE_PRIVATE));
+    drop_group_packets_ = true;
+    accept_invite("");
+    run_for(2 * GC_UNCONFIRMED_PEER_TIMEOUT * 1000);
+    ASSERT_EQ(bob_.joined, 0);
+    stop(bob_);
+    start(bob_);
+
+    // Nobody else may know about the group, so Bob doesn't look for it in the DHT.
+    const GC_Chat *chat = gc_get_group(bob_.tox->m->group_handler, 0);
+    ASSERT_NE(chat, nullptr);
+    EXPECT_EQ(chat->friend_connection_id, -1);
+
+    drop_group_packets_ = false;
+    EXPECT_TRUE(run_until([this]() { return bob_.joined > 0; }));
+}
+
+TEST_F(GroupJoinRetry, AcceptsAnInviteAgainAfterAWrongPassword)
+{
+    const uint32_t group_number = new_group(TOX_GROUP_PRIVACY_STATE_PRIVATE);
+    ASSERT_TRUE(
+        tox_group_set_password(alice_.tox.get(), group_number, kName, sizeof(kName), nullptr));
+    invite_bob(group_number);
+    accept_invite("");
+    ASSERT_TRUE(run_until([this]() { return bob_.refused > 0; }));
+
+    invite_bob(group_number);
+    accept_invite("test");
+    EXPECT_TRUE(run_until([this]() { return bob_.joined > 0; }));
+    EXPECT_EQ(tox_group_get_group_list_size(bob_.tox.get()), 1);
 }
 
 }  // namespace
