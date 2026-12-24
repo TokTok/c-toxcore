@@ -1178,4 +1178,84 @@ TEST(GroupNetwork, PeersThatJoinTogetherConnectWithoutATimeout)
     }
 }
 
+// Alice is alone in the group when she restarts, and Bob can't sync her after he joins.
+TEST(GroupNetwork, KeepsNewPeersAfterARestart)
+{
+    tox::test::Simulation sim{1};
+
+    std::unique_ptr<Tox_Options, decltype(&tox_options_free)> opts(
+        tox_options_new(nullptr), tox_options_free);
+    tox_options_set_ipv6_enabled(opts.get(), false);
+    tox_options_set_local_discovery_enabled(opts.get(), false);
+    tox_options_set_experimental_groups_persistence(opts.get(), true);
+
+    const std::unique_ptr<tox::test::SimulatedNode> alice_node = sim.create_node();
+    const std::unique_ptr<tox::test::SimulatedNode> bob_node = sim.create_node();
+    tox::test::SimulatedNode::ToxPtr alice = alice_node->create_tox(opts.get());
+    const tox::test::SimulatedNode::ToxPtr bob = bob_node->create_tox(opts.get());
+    ASSERT_NE(alice, nullptr);
+    ASSERT_NE(bob, nullptr);
+
+    const auto run_until = [&](const std::function<bool()> &condition, uint64_t timeout_ms) {
+        sim.run_until(
+            [&]() {
+                tox_iterate(alice.get(), nullptr);
+                tox_iterate(bob.get(), nullptr);
+                return condition();
+            },
+            timeout_ms);
+        return condition();
+    };
+    const auto connect_to_bob = [&]() {
+        uint8_t dht_id[TOX_PUBLIC_KEY_SIZE];
+        tox_self_get_dht_id(bob.get(), dht_id);
+        char ip[TOX_INET_ADDRSTRLEN];
+        ip_parse_addr(&bob_node->ip, ip, sizeof(ip));
+        tox_bootstrap(alice.get(), ip, tox_self_get_udp_port(bob.get(), nullptr), dht_id, nullptr);
+        return run_until(
+            [&]() {
+                return tox_friend_get_connection_status(alice.get(), 0, nullptr)
+                    != TOX_CONNECTION_NONE
+                    && tox_friend_get_connection_status(bob.get(), 0, nullptr)
+                    != TOX_CONNECTION_NONE;
+            },
+            60000);
+    };
+    uint8_t public_key[TOX_PUBLIC_KEY_SIZE];
+    tox_self_get_public_key(bob.get(), public_key);
+    tox_friend_add_norequest(alice.get(), public_key, nullptr);
+    tox_self_get_public_key(alice.get(), public_key);
+    tox_friend_add_norequest(bob.get(), public_key, nullptr);
+
+    const uint8_t name[] = "test";
+    const uint32_t group_number = tox_group_new(alice.get(), TOX_GROUP_PRIVACY_STATE_PRIVATE, name,
+        sizeof(name) - 1, name, sizeof(name) - 1, nullptr);
+    ASSERT_NE(group_number, UINT32_MAX);
+    std::vector<uint8_t> saved(tox_get_savedata_size(alice.get()));
+    tox_get_savedata(alice.get(), saved.data());
+    tox_options_set_savedata_type(opts.get(), TOX_SAVEDATA_TYPE_TOX_SAVE);
+    tox_options_set_savedata_data(opts.get(), saved.data(), saved.size());
+    alice.reset();
+    alice = alice_node->create_tox(opts.get());
+    ASSERT_NE(alice, nullptr);
+    ASSERT_TRUE(connect_to_bob());
+
+    tox_callback_group_invite(bob.get(),
+        [](Tox *tox, uint32_t friend_number, const uint8_t *data, size_t length, const uint8_t *,
+            size_t, void *) {
+            const uint8_t bob_name[] = "bob";
+            tox_group_invite_accept(tox, friend_number, data, length, bob_name,
+                sizeof(bob_name) - 1, nullptr, 0, nullptr);
+        });
+    ASSERT_TRUE(tox_group_invite_friend(alice.get(), group_number, 0, nullptr));
+    const auto bob_has_alice = [&]() {
+        const GC_Chat *chat = gc_get_group(bob->m->group_handler, 0);
+        const GC_Connection *gconn = chat == nullptr ? nullptr : get_gc_connection(chat, 1);
+        return gconn != nullptr && gconn->confirmed;
+    };
+    ASSERT_TRUE(run_until(bob_has_alice, 60000));
+    EXPECT_FALSE(
+        run_until([&]() { return !bob_has_alice(); }, 2 * GC_CONFIRMED_PEER_TIMEOUT * 1000));
+}
+
 }  // namespace

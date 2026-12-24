@@ -1846,6 +1846,15 @@ static bool unpack_gc_sync_announce(GC_Chat *_Nonnull chat, const uint8_t *_Nonn
     return false;
 }
 
+/** @brief Tell the client that we're in the group, once each time we connect to it. */
+static void self_joined(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat, void *_Nullable userdata)
+{
+    if (c->self_join != nullptr && chat->time_connected == 0) {
+        c->self_join(c->messenger, chat->group_number, userdata);
+        chat->time_connected = mono_time_get(chat->mono_time);
+    }
+}
+
 /** @brief Handles a sync response packet.
  *
  * Note: This function may change peer numbers.
@@ -1905,10 +1914,7 @@ static int handle_gc_sync_response(const GC_Session *_Nonnull c, GC_Chat *_Nonnu
         LOGGER_WARNING(chat->log, "Failed to send peer exchange on sync response");
     }
 
-    if (c->self_join != nullptr && chat->time_connected == 0) {
-        c->self_join(c->messenger, chat->group_number, userdata);
-        chat->time_connected = mono_time_get(chat->mono_time);
-    }
+    self_joined(c, chat, userdata);
 
     return 0;
 }
@@ -2959,6 +2965,12 @@ static int handle_gc_peer_info_response(const GC_Session *_Nonnull c, GC_Chat *_
 
     if (!was_confirmed) {
         send_gc_new_peer(chat, peer_number);
+    }
+
+    // New members can't sync us after a restart, because they don't know the group yet.
+    if (chat->connection_state == CS_CONNECTING && chat->shared_state.version > 0) {
+        chat->connection_state = CS_CONNECTED;
+        self_joined(c, chat, userdata);
     }
 
     if (c->peer_join != nullptr && !was_confirmed) {
