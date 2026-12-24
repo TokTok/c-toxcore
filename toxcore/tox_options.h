@@ -163,6 +163,10 @@ struct Tox_Options {
 
     /**
      * Pass communications through a proxy.
+     *
+     * If this is set, `tox_bootstrap` and `tox_add_tcp_relay` only take IP
+     * addresses. We can't look up names through the proxy, and the DNS server
+     * would see them otherwise.
      */
     Tox_Proxy_Type proxy_type;
 

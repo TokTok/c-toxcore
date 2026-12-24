@@ -215,6 +215,35 @@ TEST(Tox, FriendPublicKeyIntoNullStillSaysWhetherTheFriendExists)
     tox_kill(tox);
 }
 
+// The DNS server would see the names, although all other packets go through the proxy.
+TEST(Tox, NodeNamesAreNotLookedUpWithAProxy)
+{
+    SimulatedEnvironment env{12345};
+    const auto node = env.create_node(0);
+    const Tox_Options_Testing testing = {&node->system};
+    const uint8_t key[TOX_PUBLIC_KEY_SIZE] = {1};
+
+    for (const Tox_Proxy_Type type :
+        {TOX_PROXY_TYPE_NONE, TOX_PROXY_TYPE_HTTP, TOX_PROXY_TYPE_SOCKS5}) {
+        Tox_Options *opts = tox_options_new(nullptr);
+        ASSERT_NE(opts, nullptr);
+        tox_options_set_proxy_type(opts, type);
+        // We still need to find the proxy itself.
+        tox_options_set_proxy_host(opts, "localhost");
+        tox_options_set_proxy_port(opts, 9050);
+        Tox *tox = tox_new_testing(opts, nullptr, &testing, nullptr);
+        tox_options_free(opts);
+        ASSERT_NE(tox, nullptr);
+
+        const bool found = type == TOX_PROXY_TYPE_NONE;
+        Tox_Err_Bootstrap err;
+        EXPECT_EQ(tox_add_tcp_relay(tox, "localhost", 33445, key, &err), found);
+        EXPECT_EQ(err, found ? TOX_ERR_BOOTSTRAP_OK : TOX_ERR_BOOTSTRAP_BAD_HOST);
+        EXPECT_TRUE(tox_add_tcp_relay(tox, "127.0.0.1", 33445, key, nullptr));
+        tox_kill(tox);
+    }
+}
+
 // A conference lossy packet too long to send is rejected before it is put
 // together.
 TEST(Tox, ConferenceLossyPacketTooLongIsRejected)

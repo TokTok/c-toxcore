@@ -644,6 +644,9 @@ static Tox *_Nullable tox_new_system(const struct Tox_Options *_Nullable options
         }
 
         m_options.proxy_info.ip_port.port = net_htons(tox_options_get_proxy_port(opts));
+
+        // Lookups don't go through the proxy.
+        m_options.dns_enabled = false;
     }
 
     Mono_Time *temp_mono_time = mono_time_new(mem, sys->mono_time_callback, sys->mono_time_user_data);
