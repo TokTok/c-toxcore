@@ -31,18 +31,13 @@ static void alice_script(ToxNode *self, void *ctx)
     tox_self_set_status(tox, TOX_USER_STATUS_AWAY);
     ck_assert(tox_self_get_status(tox) == TOX_USER_STATUS_AWAY);
 
-    // Yield to let the status propagate
-    for (int i = 0; i < 20; ++i) {
-        tox_scenario_yield(self);
-    }
+    tox_scenario_barrier_wait(self);
 
     tox_node_log(self, "Setting status to BUSY");
     tox_self_set_status(tox, TOX_USER_STATUS_BUSY);
     ck_assert(tox_self_get_status(tox) == TOX_USER_STATUS_BUSY);
 
-    for (int i = 0; i < 20; ++i) {
-        tox_scenario_yield(self);
-    }
+    tox_scenario_barrier_wait(self);
 
     tox_node_log(self, "Setting status back to NONE");
     tox_self_set_status(tox, TOX_USER_STATUS_NONE);
@@ -63,10 +58,12 @@ static void bob_script(ToxNode *self, void *ctx)
     tox_node_log(self, "Waiting for Alice to become AWAY...");
     WAIT_UNTIL(state->status_changed && state->last_status == TOX_USER_STATUS_AWAY);
     state->status_changed = false;
+    tox_scenario_barrier_wait(self);
 
     tox_node_log(self, "Waiting for Alice to become BUSY...");
     WAIT_UNTIL(state->status_changed && state->last_status == TOX_USER_STATUS_BUSY);
     state->status_changed = false;
+    tox_scenario_barrier_wait(self);
 
     tox_node_log(self, "Waiting for Alice to become NONE...");
     WAIT_UNTIL(state->status_changed && state->last_status == TOX_USER_STATUS_NONE);

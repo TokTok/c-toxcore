@@ -1,29 +1,24 @@
 #include "framework/framework.h"
 #include <stdio.h>
+#include <string.h>
 
 #define INVITES 2
 
 typedef struct {
     uint32_t group_number;
     bool peer_joined;
-    uint32_t accepted;
-    uint32_t accepted_groups[INVITES];
+    uint32_t invites;
+    uint8_t invite_data[TOX_GROUP_CHAT_ID_SIZE + TOX_PUBLIC_KEY_SIZE];
 } InviteState;
 
 static void on_group_invite(const Tox_Event_Group_Invite *event, void *user_data)
 {
     ToxNode *self = (ToxNode *)user_data;
     InviteState *state = (InviteState *)tox_node_get_script_ctx(self);
-    ck_assert(state->accepted < INVITES);
-    const uint32_t friend_number = tox_event_group_invite_get_friend_number(event);
-    const uint8_t *data = tox_event_group_invite_get_invite_data(event);
-    const size_t length = tox_event_group_invite_get_invite_data_length(event);
-    Tox_Err_Group_Invite_Accept err;
-    const uint32_t group_number = tox_group_invite_accept(tox_node_get_tox(self), friend_number, data, length,
-                                  (const uint8_t *)"Bob", 3, nullptr, 0, &err);
-    ck_assert(err == TOX_ERR_GROUP_INVITE_ACCEPT_OK);
-    state->accepted_groups[state->accepted] = group_number;
-    ++state->accepted;
+    ck_assert(tox_event_group_invite_get_friend_number(event) == 0);
+    ck_assert(tox_event_group_invite_get_invite_data_length(event) == sizeof(state->invite_data));
+    memcpy(state->invite_data, tox_event_group_invite_get_invite_data(event), sizeof(state->invite_data));
+    ++state->invites;
 }
 
 static void on_group_peer_join(const Tox_Event_Group_Peer_Join *event, void *user_data)
@@ -53,10 +48,6 @@ static void alice_script(ToxNode *self, void *ctx)
     }
 
     WAIT_UNTIL(state->peer_joined);
-
-    const ToxNode *bob = tox_scenario_get_node(tox_node_get_scenario(self), 1);
-    const InviteState *bob_state = (const InviteState *)tox_node_get_peer_ctx(bob);
-    WAIT_UNTIL(bob_state->accepted == INVITES);
 }
 
 static void bob_script(ToxNode *self, void *ctx)
@@ -67,13 +58,22 @@ static void bob_script(ToxNode *self, void *ctx)
     tox_events_callback_group_peer_join(dispatch, on_group_peer_join);
 
     WAIT_UNTIL(tox_node_is_self_connected(self));
-    WAIT_UNTIL(state->accepted == INVITES && state->peer_joined);
+    // We don't get invites for a group we're in, so wait for both before accepting.
+    WAIT_UNTIL(state->invites == INVITES);
+
+    Tox *tox = tox_node_get_tox(self);
+    uint32_t groups[INVITES];
+    for (uint32_t i = 0; i < INVITES; ++i) {
+        Tox_Err_Group_Invite_Accept err;
+        groups[i] = tox_group_invite_accept(tox, 0, state->invite_data, sizeof(state->invite_data),
+                                            (const uint8_t *)"Bob", 3, nullptr, 0, &err);
+        ck_assert(err == TOX_ERR_GROUP_INVITE_ACCEPT_OK);
+    }
 
     // Both invites are for one group. Bob must be in it once.
-    ck_assert_msg(state->accepted_groups[1] == state->accepted_groups[0],
-                  "second invite made group %u, first was %u", state->accepted_groups[1],
-                  state->accepted_groups[0]);
-    ck_assert(tox_group_get_group_list_size(tox_node_get_tox(self)) == 1);
+    ck_assert_msg(groups[1] == groups[0], "second invite made group %u, first was %u", groups[1], groups[0]);
+    WAIT_UNTIL(state->peer_joined);
+    ck_assert(tox_group_get_group_list_size(tox) == 1);
 }
 
 int main(int argc, char *argv[])

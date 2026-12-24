@@ -25,7 +25,6 @@ docker run -d --name tox-bootstrapd \
   --user "$(id -u tox-bootstrapd):$(id -g tox-bootstrapd)" \
   -v /var/lib/tox-bootstrapd/:/var/lib/tox-bootstrapd/ \
   --ulimit nofile=32768:32768 \
-  -p 443:443 \
   -p 3389:3389 \
   -p 33445:33445 \
   -p 33445:33445/udp \

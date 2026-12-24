@@ -8,11 +8,7 @@ static void alice_script(ToxNode *self, void *ctx)
 
     tox_node_log(self, "Setting typing to true");
     tox_self_set_typing(tox_node_get_tox(self), 0, true, nullptr);
-
-    // Wait some time
-    for (int i = 0; i < 10; ++i) {
-        tox_scenario_yield(self);
-    }
+    tox_scenario_barrier_wait(self);
 
     tox_node_log(self, "Setting typing to false");
     tox_self_set_typing(tox_node_get_tox(self), 0, false, nullptr);
@@ -26,6 +22,7 @@ static void bob_script(ToxNode *self, void *ctx)
     tox_node_log(self, "Waiting for Alice to start typing...");
     WAIT_UNTIL(tox_node_friend_typing_is(self, 0, true));
     tox_node_log(self, "Alice is typing!");
+    tox_scenario_barrier_wait(self);
 
     tox_node_log(self, "Waiting for Alice to stop typing...");
     WAIT_UNTIL(tox_node_friend_typing_is(self, 0, false));

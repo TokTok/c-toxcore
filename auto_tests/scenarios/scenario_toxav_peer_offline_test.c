@@ -53,6 +53,7 @@ static void alice_script(ToxNode *self, void *ctx)
 
     tox_node_wait_for_self_connected(self);
     tox_node_wait_for_friend_connected(self, 0);
+    tox_scenario_barrier_wait(self);
 
     tox_node_log(self, "Calling Bob...");
     Toxav_Err_Call call_err;
@@ -100,6 +101,7 @@ static void bob_script(ToxNode *self, void *ctx)
 
     tox_node_wait_for_self_connected(self);
     tox_node_wait_for_friend_connected(self, 0);
+    tox_scenario_barrier_wait(self);
 
     // Run until the call is finished (Alice deletes us or hangs up)
     while (tox_scenario_is_running(self)) {

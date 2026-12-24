@@ -116,6 +116,20 @@ static bool topic_is(ToxNode *self, const char *topic)
     return false;
 }
 
+static void change_topic(ToxNode *self, uint32_t setter, const char *topic)
+{
+    if (tox_node_get_index(self) == setter) {
+        const TopicState *state = (const TopicState *)tox_node_get_script_ctx(self);
+        ck_assert(tox_group_set_topic(tox_node_get_tox(self), state->group_number,
+                                      (const uint8_t *)topic, strlen(topic), nullptr));
+    }
+
+    // Wait for everyone to see this topic before the next change. Otherwise
+    // a peer can get both changes in one iteration and only see the second.
+    WAIT_UNTIL(topic_is(self, topic));
+    tox_scenario_barrier_wait(self);
+}
+
 static bool topic_lock_is(ToxNode *self, Tox_Group_Topic_Lock lock)
 {
     TopicState *state = (TopicState *)tox_node_get_script_ctx(self);
@@ -147,49 +161,38 @@ static void founder_script(ToxNode *self, void *ctx)
     tox_group_get_chat_id(tox, state->group_number, state->chat_id, nullptr);
     state->chat_id_ready = true;
 
-    tox_scenario_barrier_wait(self); // 1: Peers joined
+    tox_scenario_barrier_wait(self); // Peers joined
     for (uint32_t i = 1; i < NUM_PEERS; ++i) {
         WAIT_UNTIL(state->peer_ids[i] != UINT32_MAX);
     }
-    tox_scenario_barrier_wait(self); // 2: Sync IDs
+    tox_scenario_barrier_wait(self); // Sync IDs
 
-    // 3: Initial Topic
-    tox_group_set_topic(tox, state->group_number, (const uint8_t *)TOPIC1, strlen(TOPIC1), nullptr);
-    WAIT_UNTIL(topic_is(self, TOPIC1));
-    tox_scenario_barrier_wait(self);
+    change_topic(self, 0, TOPIC1);
 
-    // 4: Disable topic lock
-    tox_group_set_topic_lock(tox, state->group_number, TOX_GROUP_TOPIC_LOCK_DISABLED, nullptr);
+    // Disable topic lock
+    ck_assert(tox_group_set_topic_lock(tox, state->group_number, TOX_GROUP_TOPIC_LOCK_DISABLED, nullptr));
     WAIT_UNTIL(topic_lock_is(self, TOX_GROUP_TOPIC_LOCK_DISABLED));
     tox_scenario_barrier_wait(self);
 
-    // 5: Peers changing topic
-    tox_scenario_barrier_wait(self); // Peer 1 turn
-    WAIT_UNTIL(topic_is(self, "Topic from Peer1"));
-    tox_scenario_barrier_wait(self); // Peer 2 turn
-    WAIT_UNTIL(topic_is(self, "Topic from Peer2"));
+    change_topic(self, 1, "Topic from Peer1");
+    change_topic(self, 2, "Topic from Peer2");
 
-    // 6: Set Peer 2 to Observer
-    tox_group_set_role(tox, state->group_number, state->peer_ids[2], TOX_GROUP_ROLE_OBSERVER, nullptr);
+    // Set Peer 2 to Observer
+    ck_assert(tox_group_set_role(tox, state->group_number, state->peer_ids[2], TOX_GROUP_ROLE_OBSERVER, nullptr));
     tox_scenario_barrier_wait(self);
 
-    // 7: Peer 1 changes topic, Peer 2 should fail
-    tox_scenario_barrier_wait(self); // Peer 1 turn
-    WAIT_UNTIL(topic_is(self, "Topic again from Peer1"));
+    change_topic(self, 1, "Topic again from Peer1");
     tox_scenario_barrier_wait(self); // Peer 2 turn (fails)
 
-    // 8: Enable topic lock
-    tox_group_set_topic_lock(tox, state->group_number, TOX_GROUP_TOPIC_LOCK_ENABLED, nullptr);
+    // Enable topic lock
+    ck_assert(tox_group_set_topic_lock(tox, state->group_number, TOX_GROUP_TOPIC_LOCK_ENABLED, nullptr));
     WAIT_UNTIL(topic_lock_is(self, TOX_GROUP_TOPIC_LOCK_ENABLED));
     tox_scenario_barrier_wait(self);
 
-    // 9: Peer 1 attempts to change topic (fails)
+    // Peer 1 attempts to change topic (fails)
     tox_scenario_barrier_wait(self);
 
-    // 10: Founder changes topic
-    tox_group_set_topic(tox, state->group_number, (const uint8_t *)TOPIC2, strlen(TOPIC2), nullptr);
-    WAIT_UNTIL(topic_is(self, TOPIC2));
-    tox_scenario_barrier_wait(self);
+    change_topic(self, 0, TOPIC2);
 }
 
 static void peer_script(ToxNode *self, void *ctx)
@@ -210,46 +213,28 @@ static void peer_script(ToxNode *self, void *ctx)
     WAIT_UNTIL(state->connected);
     state->peer_ids[tox_node_get_index(self)] = tox_group_self_get_peer_id(tox, state->group_number, nullptr);
 
-    tox_scenario_barrier_wait(self); // 1: Joined
+    tox_scenario_barrier_wait(self); // Joined
     for (uint32_t i = 0; i < NUM_PEERS; ++i) if (i != tox_node_get_index(self)) {
             WAIT_UNTIL(state->peer_ids[i] != UINT32_MAX);
         }
-    tox_scenario_barrier_wait(self); // 2: Sync IDs
+    tox_scenario_barrier_wait(self); // Sync IDs
 
-    // 3: Topic check
-    WAIT_UNTIL(topic_is(self, TOPIC1));
-    tox_scenario_barrier_wait(self);
+    change_topic(self, 0, TOPIC1);
 
-    // 4: Disable topic lock
+    // Disable topic lock
     WAIT_UNTIL(topic_lock_is(self, TOX_GROUP_TOPIC_LOCK_DISABLED));
     tox_scenario_barrier_wait(self);
 
-    // 5: Peers changing topic
-    if (tox_node_get_index(self) == 1) {
-        tox_group_set_topic(tox, state->group_number, (const uint8_t *)"Topic from Peer1", strlen("Topic from Peer1"), nullptr);
-    }
-    tox_scenario_barrier_wait(self); // Peer 1 turn
-    WAIT_UNTIL(topic_is(self, "Topic from Peer1"));
+    change_topic(self, 1, "Topic from Peer1");
+    change_topic(self, 2, "Topic from Peer2");
 
-    if (tox_node_get_index(self) == 2) {
-        tox_group_set_topic(tox, state->group_number, (const uint8_t *)"Topic from Peer2", strlen("Topic from Peer2"), nullptr);
-    }
-    tox_scenario_barrier_wait(self); // Peer 2 turn
-    WAIT_UNTIL(topic_is(self, "Topic from Peer2"));
-
-    // 6: Set Peer 2 to Observer
-    tox_scenario_barrier_wait(self);
+    // Set Peer 2 to Observer
     if (tox_node_get_index(self) == 2) {
         WAIT_UNTIL(state->self_role == TOX_GROUP_ROLE_OBSERVER);
     }
+    tox_scenario_barrier_wait(self);
 
-    // 7: Peer 1 changes topic, Peer 2 should fail
-    if (tox_node_get_index(self) == 1) {
-        tox_group_set_topic(tox, state->group_number, (const uint8_t *)"Topic again from Peer1", strlen("Topic again from Peer1"), nullptr);
-    }
-    tox_scenario_barrier_wait(self); // Peer 1 turn
-    WAIT_UNTIL(topic_is(self, "Topic again from Peer1"));
-
+    change_topic(self, 1, "Topic again from Peer1");
     if (tox_node_get_index(self) == 2) {
         Tox_Err_Group_Topic_Set err;
         tox_group_set_topic(tox, state->group_number, (const uint8_t *)"Fail topic", 10, &err);
@@ -257,11 +242,11 @@ static void peer_script(ToxNode *self, void *ctx)
     }
     tox_scenario_barrier_wait(self); // Peer 2 turn (fails)
 
-    // 8: Enable topic lock
+    // Enable topic lock
     WAIT_UNTIL(topic_lock_is(self, TOX_GROUP_TOPIC_LOCK_ENABLED));
     tox_scenario_barrier_wait(self);
 
-    // 9: Peer 1 attempts to change topic (fails)
+    // Peer 1 attempts to change topic (fails)
     if (tox_node_get_index(self) == 1) {
         Tox_Err_Group_Topic_Set err;
         tox_group_set_topic(tox, state->group_number, (const uint8_t *)"Fail topic 2", 12, &err);
@@ -269,9 +254,7 @@ static void peer_script(ToxNode *self, void *ctx)
     }
     tox_scenario_barrier_wait(self);
 
-    // 10: Founder changes topic
-    tox_scenario_barrier_wait(self);
-    WAIT_UNTIL(topic_is(self, TOPIC2));
+    change_topic(self, 0, TOPIC2);
 }
 
 int main(int argc, char *argv[])

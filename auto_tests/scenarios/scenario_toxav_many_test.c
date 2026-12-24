@@ -64,6 +64,14 @@ static void alice_script(ToxNode *self, void *ctx)
         ck_assert(call_err == TOXAV_ERR_CALL_OK);
     }
 
+    // Wait for everyone to answer
+    for (uint32_t i = 0; i < NUM_BOBS; i++) {
+        while (!(states[i].state & TOXAV_FRIEND_CALL_STATE_SENDING_A) && tox_scenario_is_running(self)) {
+            toxav_iterate(av);
+            tox_scenario_yield(self);
+        }
+    }
+
     int16_t pcm[960] = {0};
     uint8_t *video_y = (uint8_t *)calloc(800 * 600, sizeof(uint8_t));
     uint8_t *video_u = (uint8_t *)calloc(800 * 600 / 4, sizeof(uint8_t));
