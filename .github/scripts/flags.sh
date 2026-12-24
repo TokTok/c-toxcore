@@ -24,7 +24,7 @@ unset CPPFLAGS
 unset LDFLAGS
 
 # Optimisation flags.
-add_flag -O3 -march=native
+add_flag -O3
 
 # Warn on non-ISO C.
 add_c_flag -pedantic

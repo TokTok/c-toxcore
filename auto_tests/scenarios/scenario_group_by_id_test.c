@@ -135,3 +135,6 @@ int main(int argc, char *argv[])
     tox_scenario_free(s);
     return 0;
 }
+
+#undef GROUP_NAME
+#undef GROUP_NAME_LEN
