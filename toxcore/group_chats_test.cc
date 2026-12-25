@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -39,6 +40,7 @@ constexpr uint8_t kHsInviteRequest = 0x00;
 constexpr uint8_t kHsPeerInfoExchange = 0x01;
 constexpr uint8_t kHjPublic = 0x00;
 constexpr uint8_t kGfPeers = 0x01;
+constexpr uint8_t kGfTopic = 0x02;
 
 // Handshakes from new peers go straight into the host's UDP socket.
 class GroupHandshake : public ::testing::Test {
@@ -966,6 +968,26 @@ TEST(GcGetSyncFlags, AsksForTheStateOnceForEachRolesChecksum)
     EXPECT_NE(state_sync_flags(chat.get(), &gconn, 2, 5), 0);
 }
 
+// The founder locked and unlocked the topic while we were offline.
+TEST(GcGetSyncFlags, AsksForTheTopicIfOursIsFromBeforeALock)
+{
+    auto chat = std::make_unique<GC_Chat>();
+    chat->topic_info.version = 3;
+    chat->topic_info.checksum = 100;
+    chat->shared_state.topic_lock = 5;
+    const GC_Connection gconn{};
+
+    const auto topic_sync_flags = [&](uint32_t topic_version, uint16_t topic_checksum) {
+        return gc_make_sync_flags(
+            chat.get(), &gconn, chat->peers_checksum, 0, 0, 0, 0, topic_version, topic_checksum);
+    };
+    EXPECT_NE(topic_sync_flags(5, 50), 0);
+
+    chat->topic_info.version = 5;
+    EXPECT_EQ(topic_sync_flags(5, 50), 0);
+    EXPECT_NE(topic_sync_flags(5, 150), 0);
+}
+
 // The network delivers a copy of every group handshake packet between Alice and Bob 3 seconds
 // late, after they have connected. They must stay connected.
 TEST(GroupNetwork, StaysConnectedWhenAHandshakeArrivesAgain)
@@ -1175,6 +1197,241 @@ TEST(GroupNetwork, PeersThatJoinTogetherConnectWithoutATimeout)
     run_until(all_connected, 2 * GC_PING_TIMEOUT * 1000);
     for (uint32_t i = 0; i < kPeers; ++i) {
         EXPECT_EQ(confirmed_peers(i), kPeers - 1) << "peer " << i;
+    }
+}
+
+// The founder and three members, who can all set the topic.
+class GroupTopic : public ::testing::Test {
+protected:
+    static constexpr uint32_t kPeers = 4;
+
+    void SetUp() override
+    {
+        std::unique_ptr<Tox_Options, decltype(&tox_options_free)> opts(
+            tox_options_new(nullptr), tox_options_free);
+        tox_options_set_ipv6_enabled(opts.get(), false);
+        tox_options_set_local_discovery_enabled(opts.get(), false);
+
+        for (uint32_t i = 0; i < kPeers; ++i) {
+            nodes_.push_back(sim_.create_node());
+            toxes_.push_back(nodes_.back()->create_tox(opts.get()));
+            ASSERT_NE(toxes_.back(), nullptr);
+        }
+        uint8_t dht_id[TOX_PUBLIC_KEY_SIZE];
+        tox_self_get_dht_id(toxes_[0].get(), dht_id);
+        char ip[TOX_INET_ADDRSTRLEN];
+        ip_parse_addr(&nodes_[0]->ip, ip, sizeof(ip));
+        for (uint32_t i = 1; i < kPeers; ++i) {
+            ASSERT_TRUE(tox_bootstrap(toxes_[i].get(), ip,
+                tox_self_get_udp_port(toxes_[0].get(), nullptr), dht_id, nullptr));
+        }
+        run_until([]() { return false; }, 10000);
+
+        const uint8_t name[] = "test";
+        ASSERT_EQ(tox_group_new(toxes_[0].get(), TOX_GROUP_PRIVACY_STATE_PUBLIC, name,
+                      sizeof(name) - 1, name, sizeof(name) - 1, nullptr),
+            0);
+        ASSERT_TRUE(
+            tox_group_set_topic_lock(toxes_[0].get(), 0, TOX_GROUP_TOPIC_LOCK_DISABLED, nullptr));
+        uint8_t chat_id[TOX_GROUP_CHAT_ID_SIZE];
+        ASSERT_TRUE(tox_group_get_chat_id(toxes_[0].get(), 0, chat_id, nullptr));
+        for (uint32_t i = 1; i < kPeers; ++i) {
+            ASSERT_EQ(tox_group_join(
+                          toxes_[i].get(), chat_id, name, sizeof(name) - 1, nullptr, 0, nullptr),
+                0);
+        }
+        ASSERT_TRUE(run_until([this]() { return all_connected(); }, 120000));
+    }
+
+    bool run_until(const std::function<bool()> &condition, uint64_t timeout_ms)
+    {
+        sim_.run_until(
+            [&]() {
+                for (const auto &tox : toxes_) {
+                    tox_iterate(tox.get(), nullptr);
+                }
+                return condition();
+            },
+            timeout_ms);
+        return condition();
+    }
+
+    GC_Chat &chat(uint32_t i)
+    {
+        GC_Chat *chat = gc_get_group(toxes_[i]->m->group_handler, 0);
+        if (chat == nullptr) {
+            std::abort();
+        }
+        return *chat;
+    }
+
+    GC_Connection &connection_to(uint32_t i, uint32_t peer)
+    {
+        GC_Connection *gconn = get_gc_connection(
+            &chat(i), get_peer_number_of_enc_pk(&chat(i), chat(peer).self_public_key.enc, false));
+        if (gconn == nullptr) {
+            std::abort();
+        }
+        return *gconn;
+    }
+
+    bool all_connected()
+    {
+        for (uint32_t i = 0; i < kPeers; ++i) {
+            for (uint32_t peer = 0; peer < kPeers; ++peer) {
+                if (get_peer_number_of_enc_pk(&chat(i), chat(peer).self_public_key.enc, true)
+                    == -1) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    void set_topic(uint32_t i, const std::string &topic)
+    {
+        ASSERT_TRUE(tox_group_set_topic(toxes_[i].get(), 0,
+            reinterpret_cast<const uint8_t *>(topic.data()), topic.size(), nullptr));
+    }
+
+    void make_observer(uint32_t i)
+    {
+        const int peer_number
+            = get_peer_number_of_enc_pk(&chat(0), chat(i).self_public_key.enc, true);
+        ASSERT_GT(peer_number, 0);
+        ASSERT_EQ(
+            gc_set_peer_role(toxes_[0]->m, 0, chat(0).group[peer_number].peer_id, GR_OBSERVER), 0);
+        run_until([]() { return false; }, 3000);
+    }
+
+    void lock_topic(Tox_Group_Topic_Lock lock)
+    {
+        ASSERT_TRUE(tox_group_set_topic_lock(toxes_[0].get(), 0, lock, nullptr));
+    }
+
+    std::string topic(uint32_t i)
+    {
+        return std::string(
+            reinterpret_cast<const char *>(chat(i).topic_info.topic), chat(i).topic_info.length);
+    }
+
+    tox::test::Simulation sim_{1};
+    std::vector<std::unique_ptr<tox::test::SimulatedNode>> nodes_;
+    std::vector<tox::test::SimulatedNode::ToxPtr> toxes_;
+};
+
+TEST_F(GroupTopic, IsTheSameForAllAfterSeveralMembersChangeIt)
+{
+    for (int round = 0; round < 10; ++round) {
+        for (uint32_t i = 1; i < kPeers; ++i) {
+            set_topic(i, "round " + std::to_string(round) + " from " + std::to_string(i));
+        }
+        run_until([]() { return false; }, 3000);
+        for (uint32_t i = 1; i < kPeers; ++i) {
+            EXPECT_EQ(topic(i), topic(0)) << "round " << round << ", member " << i;
+        }
+    }
+}
+
+TEST_F(GroupTopic, IsNotTakenFromPeersWhoCanNotSetIt)
+{
+    set_topic(1, "ours");
+    run_until([]() { return false; }, 3000);
+
+    // Somebody who doesn't know the password never gets confirmed.
+    for (uint32_t i = 0; i < 3; ++i) {
+        connection_to(i, 3).confirmed = false;
+    }
+    set_topic(3, "stranger");
+    run_until([]() { return false; }, 1000);
+    for (uint32_t i = 0; i < 3; ++i) {
+        EXPECT_EQ(topic(i), "ours") << "member " << i;
+        connection_to(i, 3).confirmed = true;
+    }
+
+    // An observer who changed their client can sign a topic with a new key.
+    make_observer(3);
+    GC_Chat &observer = chat(3);
+    Extended_Public_Key public_key;
+    Extended_Secret_Key secret_key;
+    ASSERT_TRUE(create_extended_keypair(&public_key, &secret_key, observer.rng));
+    memcpy(observer.self_public_key.sig, public_key.sig, sizeof(public_key.sig));
+    memcpy(observer.secrets->self_secret_key.sig, secret_key.sig, sizeof(secret_key.sig));
+    observer.group[0].role = GR_USER;
+    set_topic(3, "observer");
+    run_until([]() { return false; }, 1000);
+    for (uint32_t i = 0; i < 3; ++i) {
+        EXPECT_EQ(topic(i), "ours") << "member " << i;
+    }
+}
+
+TEST_F(GroupTopic, IsNotReplacedByAnOutdatedOneAfterARestart)
+{
+    set_topic(0, "old");
+    run_until([]() { return false; }, 3000);
+    const GC_TopicInfo old_topic = chat(1).topic_info;
+    std::array<uint8_t, SIGNATURE_SIZE> old_sig;
+    memcpy(old_sig.data(), chat(1).topic_sig, old_sig.size());
+    lock_topic(TOX_GROUP_TOPIC_LOCK_ENABLED);
+    set_topic(0, "new");
+    lock_topic(TOX_GROUP_TOPIC_LOCK_DISABLED);
+    run_until([]() { return false; }, 15000);
+    ASSERT_EQ(topic(1), "new");
+
+    // Member 1 was offline during all that. The founder restarts and gets their topic first.
+    chat(1).topic_info = old_topic;
+    memcpy(chat(1).topic_sig, old_sig.data(), old_sig.size());
+    chat(0).topic_prev_checksum = 0;
+    chat(0).time_connected = mono_time_get(chat(0).mono_time);
+    const std::vector<uint8_t> flags = {0, kGfTopic};
+    EXPECT_TRUE(handle_gc_lossless_helper(toxes_[1]->m->group_handler, &chat(1),
+        get_peer_number_of_enc_pk(&chat(1), chat(0).self_public_key.enc, true), flags.data(),
+        flags.size(), GP_SYNC_REQUEST, nullptr));
+    run_until([]() { return false; }, 1000);
+    EXPECT_EQ(topic(0), "new");
+}
+
+TEST_F(GroupTopic, IsReplacedIfAFormerModeratorSetIt)
+{
+    lock_topic(TOX_GROUP_TOPIC_LOCK_ENABLED);
+    set_topic(0, "ours");
+    run_until([]() { return false; }, 3000);
+    // The founder doesn't know this topic. Member 2 got it before the demotion of member 1.
+    GC_TopicInfo &info = chat(2).topic_info;
+    info.version += 5;
+    ++info.checksum;
+    memcpy(info.public_sig_key, chat(1).self_public_key.sig, SIG_PUBLIC_KEY_SIZE);
+    ++chat(2).topic_sig[0];
+    EXPECT_TRUE(run_until(
+        [&]() { return chat(2).topic_info.version == chat(0).topic_info.version; }, 30000));
+}
+
+TEST_F(GroupTopic, IsReplacedIfAnObserverSetIt)
+{
+    set_topic(1, "ours");
+    make_observer(3);
+    // They set it before they know that they're an observer.
+    chat(3).group[0].role = GR_USER;
+    set_topic(3, "theirs");
+    EXPECT_TRUE(run_until([&]() { return topic(3) == "ours"; }, 30000));
+    EXPECT_EQ(topic(0), "ours");
+}
+
+TEST_F(GroupTopic, IsSignedByTheFounderIfAnObserverSetIt)
+{
+    set_topic(3, "theirs");
+    run_until([]() { return false; }, 3000);
+    const GC_TopicInfo info = chat(0).topic_info;
+    make_observer(3);
+
+    // Another member missed it, and the founder gets the topic back from them.
+    chat(0).topic_info = info;
+    make_observer(2);
+    EXPECT_EQ(topic(0), "theirs");
+    for (uint32_t i = 0; i < 2; ++i) {
+        EXPECT_EQ(0,
+            std::memcmp(chat(i).topic_info.public_sig_key, chat(0).self_public_key.sig,
+                SIG_PUBLIC_KEY_SIZE));
     }
 }
 
