@@ -94,7 +94,7 @@ static void peer_script(ToxNode *self, void *ctx)
     // Wait until we have crawled all nodes
     uint64_t last_log_time = 0;
     uint64_t last_request_time = 0;
-    while (state->num_nodes < NUM_TOXES) {
+    while (state->num_nodes < NUM_TOXES && tox_scenario_is_running(self)) {
         tox_scenario_yield(self);
         uint64_t now = tox_scenario_get_time(tox_node_get_scenario(self));
 

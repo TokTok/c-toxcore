@@ -106,9 +106,7 @@ static void peer_script(ToxNode *self, void *ctx)
         state->invited_next = (err == TOX_ERR_CONFERENCE_INVITE_OK);
     }
 
-    while (tox_node_get_conference_peer_count(self, state->group_number) < (uint32_t)NUM_NODES) {
-        tox_scenario_yield(self);
-    }
+    WAIT_UNTIL(tox_node_get_conference_peer_count(self, state->group_number) >= (uint32_t)NUM_NODES);
     tox_node_log(self, "All %u peers in group!", (uint32_t)NUM_NODES);
 
     // Send audio for a bit

@@ -61,7 +61,7 @@ static void sender_script(ToxNode *self, void *ctx)
 
     tox_node_log(self, "Sending messages...");
     Tox *tox = tox_node_get_tox(self);
-    for (uint32_t i = 0; i < NUM_MSGS; i++) {
+    for (uint32_t i = 0; i < NUM_MSGS && tox_scenario_is_running(self); i++) {
         uint8_t message[128] = {0};
         snprintf((char *)message, sizeof(message), "%u-%u", tox_node_get_index(self), i);
 

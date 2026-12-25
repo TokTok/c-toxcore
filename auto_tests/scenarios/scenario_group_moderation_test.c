@@ -217,9 +217,7 @@ static void peer_script(ToxNode *self, void *ctx)
     const ToxNode *founder = tox_scenario_get_node(tox_node_get_scenario(self), 0);
     const ModState *founder_view = (const ModState *)tox_node_get_peer_ctx(founder);
 
-    while (!founder_view->chat_id_ready) {
-        tox_scenario_yield(self);
-    }
+    WAIT_UNTIL(founder_view->chat_id_ready);
     tox_node_log(self, "Got chat ID from founder");
 
     Tox_Err_Group_Join err_join;

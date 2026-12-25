@@ -117,7 +117,7 @@ static void founder_script(ToxNode *self, void *ctx)
     // Wait for topic convergence
     tox_node_log(self, "Waiting for topic convergence...");
     uint64_t last_log = 0;
-    while (1) {
+    while (tox_scenario_is_running(self)) {
         bool converged = true;
         for (int i = 0; i < NUM_PEERS; ++i) {
             const ToxNode *node = tox_scenario_get_node(tox_node_get_scenario(self), i);
@@ -152,7 +152,7 @@ static void founder_script(ToxNode *self, void *ctx)
 
     // Wait for role convergence
     tox_node_log(self, "Waiting for role convergence...");
-    while (1) {
+    while (tox_scenario_is_running(self)) {
         bool converged = true;
         for (int i = 0; i < NUM_PEERS; ++i) {
             ToxNode *node = tox_scenario_get_node(tox_node_get_scenario(self), i);

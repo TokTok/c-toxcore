@@ -34,7 +34,7 @@ static void peer_script(ToxNode *self, void *ctx)
 
     // Wait until we have the expected number of friends connected via TCP
     uint32_t last_connected = 0;
-    while (1) {
+    while (tox_scenario_is_running(self)) {
         uint32_t connected_friends = 0;
         uint32_t total_friends = tox_self_get_friend_list_size(tox_node_get_tox(self));
         for (uint32_t i = 0; i < total_friends; ++i) {

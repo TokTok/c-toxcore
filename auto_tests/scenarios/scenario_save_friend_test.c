@@ -49,7 +49,8 @@ static void bob_script(ToxNode *self, void *ctx)
 
     // Stay online for Alice
     tox_node_log(self, "Waiting for Alice to finish...");
-    while (!tox_node_is_finished(tox_scenario_get_node(tox_node_get_scenario(self), 0))) {
+    const ToxNode *alice = tox_scenario_get_node(tox_node_get_scenario(self), 0);
+    while (!tox_node_is_finished(alice) && tox_scenario_is_running(self)) {
         tox_scenario_yield(self);
     }
     tox_node_log(self, "Alice finished, Bob is done");

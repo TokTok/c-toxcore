@@ -168,7 +168,7 @@ static void founder_script(ToxNode *self, void *ctx)
     // Verify we have Topic B.
     // Wait a bit to ensure potential network packets arrived.
     uint64_t start = tox_scenario_get_time(tox_node_get_scenario(self));
-    while (tox_scenario_get_time(tox_node_get_scenario(self)) - start < 1000) {
+    while (tox_scenario_get_time(tox_node_get_scenario(self)) - start < 1000 && tox_scenario_is_running(self)) {
         tox_scenario_yield(self);
         if (topic_is(self, TOPIC1)) {
             ck_assert_msg(false, "BUG REPRODUCED: Founder reverted to Topic A!");
