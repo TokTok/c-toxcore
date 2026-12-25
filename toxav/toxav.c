@@ -1535,6 +1535,10 @@ static ToxAVCall *call_remove(ToxAV *av, ToxAVCall *call)
         call->msi_call->user_data = nullptr;
     }
 
+    // This acts as a barrier. `toxav_iterate` may still use the call in another thread.
+    pthread_mutex_lock(call->toxav_call_mutex);
+    pthread_mutex_unlock(call->toxav_call_mutex);
+
     pthread_mutex_destroy(call->toxav_call_mutex);
     free(call);
 
