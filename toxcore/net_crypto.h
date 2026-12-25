@@ -377,6 +377,13 @@ int crypto_kill(Net_Crypto *_Nonnull c, int crypt_connection_id);
  */
 bool crypto_connection_status(
     const Net_Crypto *_Nonnull c, int crypt_connection_id, bool *_Nonnull direct_connected, uint32_t *_Nullable online_tcp_relays);
+/** @brief Return the IP_Port that should be used to send packets to the other peer.
+ *
+ * @retval IP_Port with family 0 on failure.
+ * @return IP_Port on success.
+ */
+IP_Port crypto_connection_ip_port(const Net_Crypto *_Nonnull c, int crypt_connection_id);
+
 /** @brief Generate our public and private keys.
  * Only call this function the first time the program starts.
  */
