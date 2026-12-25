@@ -206,10 +206,12 @@ static GC_Peer_Id gc_unknown_peer_id(void)
     return gc_peer_id_from_int(0);
 }
 
-static void kill_group_friend_connection(const GC_Session *_Nonnull c, const GC_Chat *_Nonnull chat)
+static void kill_group_friend_connection(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat)
 {
     if (chat->friend_connection_id != -1) {
         m_kill_group_connection(c->messenger, chat);
+        // The next friend may get this id.
+        chat->friend_connection_id = -1;
     }
 }
 

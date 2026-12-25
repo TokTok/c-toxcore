@@ -17,6 +17,7 @@
 
 #include "../testing/support/public/simulated_environment.hh"
 #include "../testing/support/public/simulation.hh"
+#include "../testing/support/public/tox_network.hh"
 #include "Messenger.h"
 #include "bin_pack.h"
 #include "bin_unpack.h"
@@ -1290,6 +1291,36 @@ TEST(GroupNetwork, KeepsNewPeersAfterARestart)
     ASSERT_TRUE(run_until(bob_has_alice, 60000));
     EXPECT_FALSE(
         run_until([&]() { return !bob_has_alice(); }, 2 * GC_CONFIRMED_PEER_TIMEOUT * 1000));
+}
+
+// Bob gets the id that the connection of the group had while it was public.
+TEST(GroupNetwork, KeepsAFriendWhoGotTheOldIdOfAGroup)
+{
+    tox::test::Simulation sim{12345};
+    const auto alice_node = sim.create_node();
+    const auto bob_node = sim.create_node();
+    const auto alice = alice_node->create_tox();
+    const auto bob = bob_node->create_tox();
+    ASSERT_NE(alice, nullptr);
+    ASSERT_NE(bob, nullptr);
+
+    const uint8_t name[] = "test";
+    const uint32_t group = tox_group_new(alice.get(), TOX_GROUP_PRIVACY_STATE_PUBLIC, name,
+        sizeof(name) - 1, name, sizeof(name) - 1, nullptr);
+    ASSERT_TRUE(
+        tox_group_set_privacy_state(alice.get(), group, TOX_GROUP_PRIVACY_STATE_PRIVATE, nullptr));
+    ASSERT_TRUE(tox::test::connect_friends(sim, *alice_node, alice.get(), *bob_node, bob.get()));
+
+    ASSERT_TRUE(tox_group_leave(alice.get(), group, nullptr, 0, nullptr));
+    sim.run_until(
+        [&]() {
+            tox_iterate(alice.get(), nullptr);
+            tox_iterate(bob.get(), nullptr);
+            return false;
+        },
+        1000);
+
+    EXPECT_NE(tox_friend_get_connection_status(bob.get(), 0, nullptr), TOX_CONNECTION_NONE);
 }
 
 }  // namespace
