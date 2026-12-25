@@ -880,24 +880,17 @@ static int confirm_tcp_connection(TCP_Server *_Nonnull tcp_server, const Mono_Ti
     return index;
 }
 
-/**
- * @return index on success
- * @retval -1 on failure
- */
-static int accept_connection(TCP_Server *_Nonnull tcp_server, Socket sock)
+/** @brief Add a new client to the incoming queue. */
+static void accept_connection(TCP_Server *_Nonnull tcp_server, Socket sock)
 {
-    if (!sock_valid(sock)) {
-        return -1;
-    }
-
     if (!set_socket_nonblock(tcp_server->ns, sock)) {
         kill_sock(tcp_server->ns, sock);
-        return -1;
+        return;
     }
 
     if (!set_socket_nosigpipe(tcp_server->ns, sock)) {
         kill_sock(tcp_server->ns, sock);
-        return -1;
+        return;
     }
 
     const uint16_t index = tcp_server->incoming_connection_queue_index % MAX_INCOMING_CONNECTIONS;
@@ -917,7 +910,19 @@ static int accept_connection(TCP_Server *_Nonnull tcp_server, Socket sock)
     conn->next_packet_length = 0;
 
     ++tcp_server->incoming_connection_queue_index;
-    return index;
+
+#ifdef TCP_SERVER_USE_EPOLL
+    struct epoll_event ev;
+
+    ev.events = EPOLLIN | EPOLLET | EPOLLRDHUP;
+
+    ev.data.u64 = net_socket_to_native(sock) | ((uint64_t)TCP_SOCKET_INCOMING << 32) | ((uint64_t)index << 40);
+
+    if (epoll_ctl(tcp_server->efd, EPOLL_CTL_ADD, net_socket_to_native(sock), &ev) == -1) {
+        LOGGER_DEBUG(tcp_server->logger, "new connection %d was dropped due to epoll error %d", index, net_error());
+        kill_tcp_secure_connection(conn);
+    }
+#endif /* TCP_SERVER_USE_EPOLL */
 }
 
 static Socket new_listening_tcp_socket(const Logger *_Nonnull logger, const Memory *_Nonnull mem, const Network *_Nonnull ns, IP_Type type, uint16_t port)
@@ -1061,7 +1066,6 @@ TCP_Server *new_tcp_server(const Logger *logger, const Memory *mem, const Random
     return temp;
 }
 
-#ifndef TCP_SERVER_USE_EPOLL
 static void do_tcp_accept_new(TCP_Server *_Nonnull tcp_server)
 {
     for (uint32_t sock_idx = 0; sock_idx < tcp_server->num_listening_socks; ++sock_idx) {
@@ -1069,13 +1073,14 @@ static void do_tcp_accept_new(TCP_Server *_Nonnull tcp_server)
         for (uint32_t connection_idx = 0; connection_idx < MAX_INCOMING_CONNECTIONS; ++connection_idx) {
             const Socket sock = net_accept(tcp_server->ns, tcp_server->socks_listening[sock_idx]);
 
-            if (accept_connection(tcp_server, sock) == -1) {
+            if (!sock_valid(sock)) {
                 break;
             }
+
+            accept_connection(tcp_server, sock);
         }
     }
 }
-#endif /* TCP_SERVER_USE_EPOLL */
 
 static int do_incoming(TCP_Server *_Nonnull tcp_server, uint32_t i)
 {
@@ -1193,15 +1198,6 @@ static void do_tcp_unconfirmed(TCP_Server *_Nonnull tcp_server, const Mono_Time 
 
 static void do_tcp_confirmed(TCP_Server *_Nonnull tcp_server, const Mono_Time *_Nonnull mono_time)
 {
-#ifdef TCP_SERVER_USE_EPOLL
-
-    if (tcp_server->last_run_pinged == mono_time_get(mono_time)) {
-        return;
-    }
-
-    tcp_server->last_run_pinged = mono_time_get(mono_time);
-#endif /* TCP_SERVER_USE_EPOLL */
-
     for (uint32_t i = 0; i < tcp_server->size_accepted_connections; ++i) {
         TCP_Secure_Connection *conn = &tcp_server->accepted_connection_array[i];
 
@@ -1296,33 +1292,7 @@ static bool tcp_epoll_process(TCP_Server *_Nonnull tcp_server, const Mono_Time *
 
         switch (status) {
             case TCP_SOCKET_LISTENING: {
-                // socket is from socks_listening, accept connection
-                while (true) {
-                    const Socket sock_new = net_accept(tcp_server->ns, sock);
-
-                    if (!sock_valid(sock_new)) {
-                        break;
-                    }
-
-                    const int index_new = accept_connection(tcp_server, sock_new);
-
-                    if (index_new == -1) {
-                        continue;
-                    }
-
-                    struct epoll_event ev;
-
-                    ev.events = EPOLLIN | EPOLLET | EPOLLRDHUP;
-
-                    ev.data.u64 = net_socket_to_native(sock_new) | ((uint64_t)TCP_SOCKET_INCOMING << 32) | ((uint64_t)index_new << 40);
-
-                    if (epoll_ctl(tcp_server->efd, EPOLL_CTL_ADD, net_socket_to_native(sock_new), &ev) == -1) {
-                        LOGGER_DEBUG(tcp_server->logger, "new connection %d was dropped due to epoll error %d", index, net_error());
-                        kill_tcp_secure_connection(&tcp_server->incoming_connection_queue[index_new]);
-                        continue;
-                    }
-                }
-
+                do_tcp_accept_new(tcp_server);
                 break;
             }
 
@@ -1394,6 +1364,14 @@ void do_tcp_server(TCP_Server *tcp_server, const Mono_Time *mono_time)
 #ifdef TCP_SERVER_USE_EPOLL
     do_tcp_epoll(tcp_server, mono_time);
 
+    if (tcp_server->last_run_pinged == mono_time_get(mono_time)) {
+        return;
+    }
+
+    tcp_server->last_run_pinged = mono_time_get(mono_time);
+
+    // If we had no file descriptors left, epoll doesn't tell us about these clients again.
+    do_tcp_accept_new(tcp_server);
 #else
     do_tcp_accept_new(tcp_server);
     do_tcp_incoming(tcp_server);
