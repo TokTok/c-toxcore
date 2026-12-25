@@ -420,6 +420,14 @@ static int handle_status(void *_Nonnull object, int id, bool status, void *_Null
         friend_con->ping_lastrecv = mono_time_get(fr_c->mono_time);
         friend_con->share_relays_lastsent = 0;
         onion_set_friend_online(fr_c->onion_c, friend_con->onion_friendnum, status);
+
+        // Friends can connect to us before we find them in the DHT.
+        const IP_Port ip_port = crypto_connection_ip_port(fr_c->net_crypto, friend_con->crypt_connection_id);
+
+        if (ipport_isset(&ip_port)) {
+            friend_con->dht_ip_port = ip_port;
+            friend_con->dht_ip_port_lastrecv = mono_time_get(fr_c->mono_time);
+        }
     } else {  /* Went offline. */
         if (friend_con->status != FRIENDCONN_STATUS_CONNECTING) {
             status_changed = true;

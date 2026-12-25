@@ -186,6 +186,43 @@ TEST_F(FriendConnectionTest, ConnectTwoNodes)
     EXPECT_TRUE(connected) << "Alice and Bob failed to connect";
 }
 
+// Alice knows Bob's DHT key, but not his address, so he has to connect to her.
+TEST_F(FriendConnectionTest, KnowsTheAddressOfAFriendWhoConnectsToUs)
+{
+    // He does that before they find each other in the DHT.
+    env.simulation().net().add_filter(
+        [](const Packet &p) { return p.data.empty() || p.data[0] > NET_PACKET_NODES_RESPONSE; });
+    FriendConnNode alice(env, 33445);
+    FriendConnNode bob(env, 33446);
+
+    const int alice_conn_id
+        = new_friend_connection(alice.get_friend_connections(), bob.real_public_key());
+    const int bob_conn_id
+        = new_friend_connection(bob.get_friend_connections(), alice.real_public_key());
+    ASSERT_NE(alice_conn_id, -1);
+    ASSERT_NE(bob_conn_id, -1);
+
+    set_dht_temp_pk(alice.get_friend_connections(), alice_conn_id, bob.dht_public_key(), nullptr);
+    set_dht_temp_pk(bob.get_friend_connections(), bob_conn_id, alice.dht_public_key(), nullptr);
+    const IP_Port alice_ip_port = alice.get_ip_port();
+    addto_lists(bob.get_dht(), &alice_ip_port, alice.dht_public_key());
+
+    const Friend_Connections *fr_c = alice.get_friend_connections();
+    const auto connected = [&]() {
+        return friend_con_connected(fr_c, alice_conn_id) == FRIENDCONN_STATUS_CONNECTED;
+    };
+    for (int i = 0; i < 500 && !connected(); ++i) {
+        alice.poll();
+        bob.poll();
+        env.advance_time(10);
+    }
+
+    ASSERT_TRUE(connected());
+    const IP_Port bob_ip_port = bob.get_ip_port();
+    EXPECT_TRUE(
+        ipport_equal(friend_conn_get_dht_ip_port(get_conn(fr_c, alice_conn_id)), &bob_ip_port));
+}
+
 TEST(FriendTcpRelays, NewestFirstJustPastSixteenBitCount)
 {
     Friend_TCP_Relays relays{};
