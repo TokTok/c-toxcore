@@ -491,7 +491,9 @@ static void calc_interval(const Mono_Time *_Nonnull mono_time, DecodeTimeStats *
     stats->interval = frame_time < stats->average ? 0 : (frame_time - stats->average);
     stats->total += current_time_monotonic(mono_time) - start_time;
 
-    if (++stats->count == 3) {
+    ++stats->count;
+
+    if (stats->count == 3) {
         /* NOTE: Magic Offset for precision */
         stats->average = stats->total / 3 + 5;
         stats->count = 0;
