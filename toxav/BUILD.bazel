@@ -312,7 +312,9 @@ cc_test(
     srcs = ["toxav_test.cc"],
     deps = [
         ":toxav",
+        "//c-toxcore/testing/support",
         "//c-toxcore/toxcore:tox",
+        "//c-toxcore/toxcore:tox_options",
         "@com_google_googletest//:gtest",
         "@com_google_googletest//:gtest_main",
     ],
