@@ -85,6 +85,8 @@ struct Friend_Connections {
     global_status_cb *_Nullable global_status_callback;
     void *_Nullable global_status_callback_object;
 
+    uint64_t last_run;  // of do_friend_connections
+
     uint64_t last_lan_discovery;
     uint16_t next_lan_port;
 
@@ -990,6 +992,12 @@ void do_friend_connections(Friend_Connections *fr_c, void *userdata)
 {
     const uint64_t temp_time = mono_time_get(fr_c->mono_time);
 
+    // If we were asleep, our friends think that we're gone. Don't wait for the timeout. It starts
+    // again with each packet, and there may be some old ones.
+    const bool was_asleep = fr_c->last_run != 0
+                            && fr_c->last_run + FRIEND_CONNECTION_TIMEOUT - FRIEND_PING_INTERVAL < temp_time;
+    fr_c->last_run = temp_time;
+
     for (uint32_t i = 0; i < fr_c->num_cons; ++i) {
         Friend_Conn *const friend_con = get_conn(fr_c, i);
 
@@ -1022,7 +1030,7 @@ void do_friend_connections(Friend_Connections *fr_c, void *userdata)
                     send_relays(fr_c, i);
                 }
 
-                if (friend_con->ping_lastrecv + FRIEND_CONNECTION_TIMEOUT < temp_time) {
+                if (was_asleep || friend_con->ping_lastrecv + FRIEND_CONNECTION_TIMEOUT < temp_time) {
                     /* If we stopped receiving ping packets, kill it. */
                     crypto_kill(fr_c->net_crypto, friend_con->crypt_connection_id);
                     friend_con->crypt_connection_id = -1;

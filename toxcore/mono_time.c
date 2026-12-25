@@ -17,11 +17,6 @@
 #include <windows.h>
 #endif /* OS_WIN32 */
 
-#ifdef __APPLE__
-#include <mach/clock.h>
-#include <mach/mach.h>
-#endif /* __APPLE__ */
-
 #ifndef OS_WIN32
 #include <sys/time.h>
 #endif /* OS_WIN32 */
@@ -36,6 +31,17 @@
 #include "ccompat.h"
 #include "mem.h"
 #include "util.h"
+
+#ifndef OS_WIN32
+// While a phone or laptop is asleep, most clocks stop. We need one that doesn't, because our friends'
+// clocks don't stop either.
+#ifdef CLOCK_BOOTTIME
+#define CLOCK_WITH_SLEEP CLOCK_BOOTTIME
+#else
+// It doesn't stop on Apple systems.
+#define CLOCK_WITH_SLEEP CLOCK_MONOTONIC
+#endif /* CLOCK_BOOTTIME */
+#endif /* OS_WIN32 */
 
 /** don't call into system billions of times for no reason */
 struct Mono_Time {
@@ -77,22 +83,6 @@ static uint64_t current_time_monotonic_default(void *_Nonnull user_data)
     return timespec_to_u64(sp);
 }
 #else
-#ifdef __APPLE__
-static uint64_t current_time_monotonic_default(void *_Nonnull user_data)
-{
-    struct timespec clock_mono;
-    clock_serv_t muhclock;
-    mach_timespec_t machtime;
-
-    host_get_clock_service(mach_host_self(), SYSTEM_CLOCK, &muhclock);
-    clock_get_time(muhclock, &machtime);
-    mach_port_deallocate(mach_task_self(), muhclock);
-
-    clock_mono.tv_sec = machtime.tv_sec;
-    clock_mono.tv_nsec = machtime.tv_nsec;
-    return timespec_to_u64(clock_mono);
-}
-#else // !__APPLE__
 static uint64_t current_time_monotonic_default(void *_Nonnull user_data)
 {
 #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
@@ -101,10 +91,13 @@ static uint64_t current_time_monotonic_default(void *_Nonnull user_data)
     assert(user_data == nullptr);
 #endif /* FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION */
     struct timespec clock_mono;
-    clock_gettime(CLOCK_MONOTONIC, &clock_mono);
+
+    if (clock_gettime(CLOCK_WITH_SLEEP, &clock_mono) != 0) {
+        clock_gettime(CLOCK_MONOTONIC, &clock_mono);
+    }
+
     return timespec_to_u64(clock_mono);
 }
-#endif /* !__APPLE__ */
 #endif /* !OS_WIN32 */
 
 Mono_Time *mono_time_new(const Memory *mem, mono_time_current_time_cb *current_time_callback, void *user_data)

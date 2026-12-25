@@ -114,6 +114,14 @@ protected:
     SimulatedEnvironment env{12345};
 };
 
+// Tell our DHT and friend connections where a friend is.
+void inject_peer(FriendConnNode &self, const FriendConnNode &peer, int conn_id)
+{
+    const IP_Port peer_ip = peer.get_ip_port();
+    addto_lists(self.get_dht(), &peer_ip, peer.dht_public_key());
+    set_dht_temp_pk(self.get_friend_connections(), conn_id, peer.dht_public_key(), nullptr);
+}
+
 TEST_F(FriendConnectionTest, CreationAndDestruction)
 {
     FriendConnNode alice(env, 33445);
@@ -184,6 +192,33 @@ TEST_F(FriendConnectionTest, ConnectTwoNodes)
     }
 
     EXPECT_TRUE(connected) << "Alice and Bob failed to connect";
+}
+
+TEST_F(FriendConnectionTest, ReconnectsRightAfterSleeping)
+{
+    FriendConnNode alice(env, 33445);
+    FriendConnNode bob(env, 33446);
+    const int alice_conn_id
+        = new_friend_connection(alice.get_friend_connections(), bob.real_public_key());
+    const int bob_conn_id
+        = new_friend_connection(bob.get_friend_connections(), alice.real_public_key());
+    inject_peer(alice, bob, alice_conn_id);
+    inject_peer(bob, alice, bob_conn_id);
+
+    const auto run = [&](std::uint64_t ms, bool alice_sleeps) {
+        for (std::uint64_t time = 0; time < ms; time += 50) {
+            if (!alice_sleeps) {
+                alice.poll();
+            }
+            bob.poll();
+            env.advance_time(50);
+        }
+        return friend_con_connected(bob.get_friend_connections(), bob_conn_id);
+    };
+
+    ASSERT_EQ(run(5000, false), FRIENDCONN_STATUS_CONNECTED);
+    ASSERT_EQ(run(60000, true), FRIENDCONN_STATUS_CONNECTING);
+    EXPECT_EQ(run(5000, false), FRIENDCONN_STATUS_CONNECTED);
 }
 
 TEST(FriendTcpRelays, NewestFirstJustPastSixteenBitCount)
