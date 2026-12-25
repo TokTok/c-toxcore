@@ -660,7 +660,7 @@ bool toxav_answer(ToxAV *av, Tox_Friend_Number friend_number, Toxav_Bit_Rate aud
 
     call = call_get(av, friend_number);
 
-    if (call == nullptr) {
+    if (call == nullptr || call->active) {
         rc = TOXAV_ERR_ANSWER_FRIEND_NOT_CALLING;
         goto RETURN;
     }

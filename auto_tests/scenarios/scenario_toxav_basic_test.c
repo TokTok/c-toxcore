@@ -160,6 +160,10 @@ static void bob_script(ToxNode *self, void *ctx)
     toxav_answer(av, 0, 48, 4000, &answer_err);
     ck_assert(answer_err == TOXAV_ERR_ANSWER_OK);
 
+    // Make sure that answering twice does not stop the call.
+    toxav_answer(av, 0, 48, 4000, &answer_err);
+    ck_assert(answer_err == TOXAV_ERR_ANSWER_FRIEND_NOT_CALLING);
+
     // Bob gets audio and video already.
     Toxav_Err_Call_Control cc_err;
     toxav_call_control(av, 0, TOXAV_CALL_CONTROL_UNMUTE_AUDIO, &cc_err);
