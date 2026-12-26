@@ -190,8 +190,12 @@ static void test_basic(void)
     free(packet_resp);
 
     // Closing connections.
-    kill_sock(ns, sock);
     kill_tcp_server(tcp_s);
+    ck_assert(set_socket_nonblock(ns, sock));
+    c_sleep(50);
+    ck_assert_msg(net_recv(ns, logger, sock, response, sizeof(response), &localhost) == 0,
+                  "The server didn't close the connection.");
+    kill_sock(ns, sock);
 
     logger_kill(logger);
     mono_time_free(mem, mono_time);
