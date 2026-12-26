@@ -50,6 +50,10 @@ protected:
         tox_callback_group_self_join(bob_.get(), [](Tox *, uint32_t, void *user_data) {
             static_cast<GroupLossless *>(user_data)->joined_ = true;
         });
+        tox_callback_group_join_fail(
+            bob_.get(), [](Tox *, uint32_t, Tox_Group_Join_Fail, void *user_data) {
+                ++static_cast<GroupLossless *>(user_data)->join_failures_;
+            });
         tox_callback_group_message(bob_.get(),
             [](Tox *, uint32_t, uint32_t, Tox_Message_Type, const uint8_t *message, size_t length,
                 uint32_t, void *user_data) {
@@ -143,7 +147,27 @@ protected:
     std::string bob_name_ = "bob";
     int bob_joins_ = 0;
     std::vector<std::string> received_;
+    int join_failures_ = 0;
 };
+
+// Alice was offline when the password changed. Bob comes back with the new one.
+TEST_F(GroupLossless, KeepsTryingWhenAPeerHasAnOldPassword)
+{
+    const uint8_t old_password[] = {'o', 'l', 'd'};
+    ASSERT_TRUE(tox_group_set_password(
+        alice_.get(), alice_group_, old_password, sizeof(old_password), nullptr));
+    run_for(1000);
+
+    uint8_t chat_id[TOX_GROUP_CHAT_ID_SIZE];
+    ASSERT_TRUE(tox_group_get_chat_id(bob_.get(), bob_group_, chat_id, nullptr));
+    const uint8_t name[] = "bob";
+    const uint8_t new_password[] = {'n', 'e', 'w'};
+    tox_group_join(
+        bob_.get(), chat_id, name, sizeof(name) - 1, new_password, sizeof(new_password), nullptr);
+    run_for(10000);
+
+    EXPECT_EQ(join_failures_, 0);
+}
 
 class GroupKeyRotation : public GroupLossless, public ::testing::WithParamInterface<int> {
 protected:
