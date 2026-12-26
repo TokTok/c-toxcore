@@ -343,20 +343,10 @@ static unsigned int send_relays(Friend_Connections *_Nonnull fr_c, int friendcon
 static int tcp_relay_node_callback(void *_Nonnull object, uint32_t number, const IP_Port *_Nonnull ip_port, const uint8_t *_Nonnull public_key)
 {
     Friend_Connections *fr_c = (Friend_Connections *)object;
-    const Friend_Conn *friend_con = get_conn(fr_c, number);
 
-    if (friend_con == nullptr) {
-        return -1;
-    }
-
-    if (friend_con->crypt_connection_id != -1) {
-        return friend_add_tcp_relay(fr_c, number, ip_port, public_key);
-    }
-
-    // Save the relay for the connection, which starts on the next iteration.
-    // The friend sends the relays again only 30 seconds later.
-    friend_add_tcp_relay(fr_c, number, ip_port, public_key);
-    return add_tcp_relay(fr_c->net_crypto, ip_port, public_key);
+    // Without a crypto connection, this only saves the relay. The connection
+    // starts on the next iteration and uses the saved relays.
+    return friend_add_tcp_relay(fr_c, number, ip_port, public_key);
 }
 
 static int friend_new_connection(Friend_Connections *_Nonnull fr_c, int friendcon_id);

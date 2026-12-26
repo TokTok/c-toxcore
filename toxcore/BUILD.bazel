@@ -1017,7 +1017,13 @@ cc_test(
     size = "small",
     srcs = ["TCP_connection_test.cc"],
     deps = [
+        ":Messenger",
         ":TCP_connection",
+        ":crypto_core",
+        ":net_crypto",
+        ":network",
+        ":tox",
+        "//c-toxcore/testing/support",
         "@com_google_googletest//:gtest",
         "@com_google_googletest//:gtest_main",
     ],

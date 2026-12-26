@@ -26,6 +26,10 @@
 #include "network.h"
 #include "rng.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define TCP_CONN_NONE 0
 #define TCP_CONN_VALID 1
 
@@ -268,4 +272,9 @@ int kill_tcp_relay_connection(TCP_Connections *_Nonnull tcp_c, TCP_Connections_N
 
 void do_tcp_connections(const Logger *_Nonnull logger, TCP_Connections *_Nonnull tcp_c, void *_Nullable userdata);
 void kill_tcp_connections(TCP_Connections *_Nullable tcp_c);
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
 #endif /* C_TOXCORE_TOXCORE_TCP_CONNECTION_H */
