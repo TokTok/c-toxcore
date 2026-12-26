@@ -1832,8 +1832,8 @@ static bool unpack_gc_sync_announce(GC_Chat *_Nonnull chat, const uint8_t *_Nonn
 
         if (!announce.ip_port_is_set && added_tcp_relays == 0) {
             gcc_mark_for_deletion(new_gconn, chat->tcp_conn, GC_EXIT_TYPE_DISCONNECTED, nullptr, 0);
-            LOGGER_ERROR(chat->log, "Sync error: Invalid peer connection info");
-            return false;
+            LOGGER_WARNING(chat->log, "Sync warning: We can't connect to this peer");
+            return true;
         }
 
         new_gconn->pending_handshake_type = HS_PEER_INFO_EXCHANGE;
@@ -7791,8 +7791,6 @@ static size_t load_gc_peers(GC_Chat *chat, const GC_SavedPeerInfo *addrs, uint16
         if (gconn == nullptr) {
             continue;
         }
-
-        add_tcp_relay_global(chat->tcp_conn, &addrs[i].tcp_relay.ip_port, addrs[i].tcp_relay.public_key);
 
         const int add_tcp_result = add_tcp_relay_connection(chat->tcp_conn, gconn->tcp_connection_num,
                                    &addrs[i].tcp_relay.ip_port,
