@@ -637,12 +637,7 @@ static int add_ip_port_connection(Net_Crypto *_Nonnull c, int crypt_connection_i
     return -1;
 }
 
-/** @brief Return the IP_Port that should be used to send packets to the other peer.
- *
- * @retval IP_Port with family 0 on failure.
- * @return IP_Port on success.
- */
-static IP_Port return_ip_port_connection(const Net_Crypto *_Nonnull c, int crypt_connection_id)
+IP_Port crypto_connection_ip_port(const Net_Crypto *c, int crypt_connection_id)
 {
     const IP_Port empty = {{IP_TYPE_UNSPEC}};
 
@@ -710,7 +705,7 @@ static int send_packet_to(const Net_Crypto *_Nonnull c, int crypt_connection_id,
 
     bool direct_send_attempt = false;
 
-    const IP_Port ip_port = return_ip_port_connection(c, crypt_connection_id);
+    const IP_Port ip_port = crypto_connection_ip_port(c, crypt_connection_id);
 
     // TODO(irungentoo): on bad networks, direct connections might not last indefinitely.
     if (ip_port.ip.type != IP_TYPE_UNSPEC) {
