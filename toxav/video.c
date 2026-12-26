@@ -36,7 +36,7 @@ struct VCSession {
     vpx_codec_ctx_t decoder[1];
     struct RingBuffer *_Nonnull vbuf_raw; /* Un-decoded data */
 
-    uint64_t linfts; /* Last received frame time stamp */
+    uint32_t linfts; /* Last received frame time stamp */
     uint32_t lcfd; /* Last calculated frame duration for incoming video payload */
 
     uint32_t friend_number;
@@ -459,12 +459,13 @@ int vc_queue_message(const Mono_Time *mono_time, void *cs, struct RTPMessage *ms
         LOGGER_DEBUG(vc->log, "rb_write msg->len=%d b0=%d b1=%d", (int)rtp_message_len(msg), (int)rtp_message_data(msg)[0], (int)rtp_message_data(msg)[1]);
     }
 
+    const uint32_t sent = rtp_message_timestamp(msg);
     free(rb_write(vc->vbuf_raw, msg));
 
     /* Calculate time it took for peer to send us this frame */
-    const uint32_t t_lcfd = current_time_monotonic(mono_time) - vc->linfts;
+    const uint32_t t_lcfd = sent - vc->linfts;
     vc->lcfd = t_lcfd > 100 ? vc->lcfd : t_lcfd;
-    vc->linfts = current_time_monotonic(mono_time);
+    vc->linfts = sent;
     pthread_mutex_unlock(vc->queue_mutex);
     return 0;
 }
@@ -642,6 +643,15 @@ uint32_t vc_get_lcfd(const VCSession *vc)
     lcfd = vc->lcfd;
     pthread_mutex_unlock(vc->queue_mutex);
     return lcfd;
+}
+
+bool vc_has_frame(const VCSession *vc)
+{
+    pthread_mutex_lock(vc->queue_mutex);
+    const bool has_frame = !rb_empty(vc->vbuf_raw);
+    pthread_mutex_unlock(vc->queue_mutex);
+
+    return has_frame;
 }
 
 pthread_mutex_t *vc_get_queue_mutex(VCSession *vc)
