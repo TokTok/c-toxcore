@@ -37,6 +37,7 @@ protected:
                 return clock->current_time_ms();
             },
             &env.fake_clock());
+        mono_time_update(mt);
         return mt;
     }
 
@@ -186,6 +187,13 @@ TEST_F(TCPClientTest, ConnectsToRelay)
     }
 
     EXPECT_TRUE(connected);
+
+    // The client sleeps for a minute. By then, relays have closed the connection.
+    do_tcp_connection(client_log, client_time, client_conn, nullptr);
+    env.advance_time(60000);
+    mono_time_update(client_time);
+    do_tcp_connection(client_log, client_time, client_conn, nullptr);
+    EXPECT_EQ(tcp_con_status(client_conn), TCP_CLIENT_DISCONNECTED);
 
     // Cleanup
     kill_tcp_connection(client_conn);
