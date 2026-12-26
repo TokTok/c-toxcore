@@ -924,4 +924,102 @@ TEST_F(OnionClientTest, SharedKeyReuseOnEviction)
            "slot was evicted and replaced.";
 }
 
+// A small network in which friends can find each other.
+class OnionSearchTest : public OnionClientTest {
+protected:
+    static constexpr std::size_t kNodes = 12;
+    static constexpr std::uint64_t kStepMs = 50;
+
+    void SetUp() override
+    {
+        for (std::size_t i = 0; i < kNodes; ++i) {
+            nodes_.push_back(std::make_unique<OnionNode>(env, 33445));
+            if (i > 0) {
+                const IP_Port ip_port = nodes_[0]->get_ip_port();
+                dht_bootstrap(nodes_[i]->get_dht(), &ip_port, nodes_[0]->dht_public_key());
+                onion_add_bs_path_node(
+                    nodes_[i]->get_onion_client(), &ip_port, nodes_[0]->dht_public_key());
+            }
+        }
+        const IP_Port client = nodes_[1]->get_ip_port();
+        env.simulation().net().add_filter([this, client](const Packet &p) {
+            if (p.data.empty()) {
+                return true;
+            }
+            if (p.data[0] == NET_PACKET_ONION_SEND_INITIAL && ip_equal(&p.from.ip, &client.ip)) {
+                ++requests_;
+            }
+            if (p.data[0] == NET_PACKET_ONION_DATA_RESPONSE && lose_data_) {
+                ++lost_;
+                return false;
+            }
+            return true;
+        });
+    }
+
+    bool run_until(const std::function<bool()> &condition, std::uint64_t timeout_ms)
+    {
+        for (std::uint64_t time = 0; time < timeout_ms && !condition(); time += kStepMs) {
+            for (const auto &node : nodes_) {
+                node->poll();
+            }
+            env.advance_time(kStepMs);
+        }
+        return condition();
+    }
+
+    std::vector<std::unique_ptr<OnionNode>> nodes_;
+    std::size_t requests_ = 0;
+    bool lose_data_ = false;
+    std::size_t lost_ = 0;
+};
+
+TEST_F(OnionSearchTest, SpreadsTheRequestsForManyFriends)
+{
+    constexpr std::size_t kFriends = 100;
+    OnionNode &client = *nodes_[1];
+    for (std::size_t i = 0; i < kFriends; ++i) {
+        std::uint8_t public_key[CRYPTO_PUBLIC_KEY_SIZE];
+        std::uint8_t secret_key[CRYPTO_SECRET_KEY_SIZE];
+        crypto_new_keypair(client.get_random(), public_key, secret_key);
+        ASSERT_NE(onion_addfriend(client.get_onion_client(), public_key), -1);
+    }
+
+    std::size_t most = 0;
+    std::size_t total = 0;
+    run_until(
+        [&]() {
+            most = std::max(most, requests_);
+            total += requests_;
+            requests_ = 0;
+            return false;
+        },
+        20000);
+    EXPECT_LT(most, kFriends);
+    // Check that we don't skip anyone.
+    EXPECT_GT(total, 8 * kFriends);
+}
+
+TEST_F(OnionSearchTest, SendsOurDhtKeyAgainWhenItGetsLost)
+{
+    OnionNode &alice = *nodes_[1];
+    OnionNode &bob = *nodes_[2];
+    ASSERT_NE(onion_addfriend(bob.get_onion_client(), alice.real_public_key()), -1);
+    const int bob_number = onion_addfriend(alice.get_onion_client(), bob.real_public_key());
+    ASSERT_NE(bob_number, -1);
+    bool found_bob = false;
+    onion_dht_pk_callback(
+        alice.get_onion_client(), bob_number,
+        [](void *object, std::int32_t, const std::uint8_t *, void *) {
+            *static_cast<bool *>(object) = true;
+        },
+        &found_bob, 0);
+
+    lose_data_ = true;
+    ASSERT_TRUE(run_until([this]() { return lost_ > 0; }, 60000));
+    run_until([]() { return false; }, 1000);
+    lose_data_ = false;
+    EXPECT_TRUE(run_until([&]() { return found_bob; }, 10000));
+}
+
 }  // namespace
