@@ -2297,7 +2297,7 @@ static int m_handle_packet_invite_groupchat(Messenger *_Nonnull m, const int fri
     const uint32_t join_data_len = data_length - 2;
 
     if (m->group_invite != nullptr && data[1] == GROUP_INVITE && data_length != 2 + GC_JOIN_DATA_LENGTH) {
-        if (group_not_added(m->group_handler, join_data, join_data_len)) {
+        if (gc_needs_invite(m->group_handler, join_data)) {
             m->group_invite(m, friendcon_id, join_data, GC_JOIN_DATA_LENGTH,
                             join_data + GC_JOIN_DATA_LENGTH, join_data_len - GC_JOIN_DATA_LENGTH, userdata);
         }
