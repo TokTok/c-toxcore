@@ -33,6 +33,8 @@ struct MockMsi {
     MSIError last_error = MSI_E_NONE;
     // Like toxcore with its send queue full.
     bool refuse_sends = false;
+    // Set to hang up in the capabilities callback.
+    const Logger *_Nullable hangup_log = nullptr;
 
     static int send_packet(void *_Nullable user_data, std::uint32_t friend_number,
         const std::uint8_t *_Nonnull data, std::size_t length)
@@ -92,6 +94,9 @@ struct MockMsi {
         auto *self = static_cast<MockMsi *>(object);
         self->stats.capabilities++;
         self->last_call = call;
+        if (self->hangup_log != nullptr) {
+            msi_hangup(self->hangup_log, call);
+        }
         return 0;
     }
 };
@@ -407,6 +412,25 @@ TEST_F(MsiTest, FriendRecall)
     // We should have sent a REQU_PUSH back
     ASSERT_GE(mock.sent_packets.size(), 1u);
     EXPECT_EQ(mock.sent_packets.back()[2], 1);  // REQU_PUSH
+}
+
+TEST_F(MsiTest, HangupWhileFriendRecalls)
+{
+    std::uint32_t friend_number = 123;
+    std::uint8_t invite_pkt[] = {1, 1, 0, 3, 1, 0, 0};
+    msi_handle_packet(session, log, friend_number, invite_pkt, sizeof(invite_pkt));
+    msi_answer(log, mock.last_call, 0);
+    mock.sent_packets.clear();
+
+    // Friend calls again with video, and we hang up in the callback.
+    mock.hangup_log = log;
+    std::uint8_t recall_pkt[] = {1, 1, 0, 3, 1, MSI_CAP_S_VIDEO, 0};
+    msi_handle_packet(session, log, friend_number, recall_pkt, sizeof(recall_pkt));
+
+    EXPECT_EQ(mock.stats.capabilities, 1);
+    ASSERT_EQ(mock.sent_packets.size(), 2u);
+    EXPECT_EQ(mock.sent_packets[0][2], 1);  // REQU_PUSH
+    EXPECT_EQ(mock.sent_packets[1][2], 2);  // REQU_POP
 }
 
 TEST_F(MsiTest, GapInFriendNumbers)

@@ -724,6 +724,15 @@ static bool try_handle_init(const Logger *_Nonnull log, MSICall *_Nonnull call, 
 
             LOGGER_INFO(log, "Friend is recalling us");
 
+            // Answer first: the client may hang up in the callback, which frees the call.
+            MSIMessage out_msg;
+            msg_init(&out_msg, REQU_PUSH);
+
+            out_msg.capabilities.exists = true;
+            out_msg.capabilities.value = call->self_capabilities;
+
+            send_message(log, call->session, call->friend_number, &out_msg);
+
             if (call->peer_capabilities != msg->capabilities.value) {
                 LOGGER_INFO(log, "Friend is changing capabilities to: %u", msg->capabilities.value);
 
@@ -733,14 +742,6 @@ static bool try_handle_init(const Logger *_Nonnull log, MSICall *_Nonnull call, 
                     return false;
                 }
             }
-
-            MSIMessage out_msg;
-            msg_init(&out_msg, REQU_PUSH);
-
-            out_msg.capabilities.exists = true;
-            out_msg.capabilities.value = call->self_capabilities;
-
-            send_message(log, call->session, call->friend_number, &out_msg);
 
             /* If peer changed capabilities during re-call they will
              * be handled accordingly during the next step
