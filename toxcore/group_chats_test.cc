@@ -586,6 +586,26 @@ TEST_F(GroupNewPeer, IsNotSentToMembersWhenWeJoin)
     EXPECT_EQ(times_sent(bob_, alice_), 0);
 }
 
+// Alice only has a relay that nobody else can reach. Bob is a member and lets us in.
+TEST_F(GroupNewPeer, IsIgnoredIfWeCantConnectToIt)
+{
+    GC_Announce announce{};
+    random_bytes(rng(), announce.peer_public_key, ENC_PUBLIC_KEY_SIZE);
+    announce.tcp_relays_count = 1;
+    ASSERT_TRUE(addr_parse_ip("127.0.0.1", &announce.tcp_relays[0].ip_port.ip));
+    announce.tcp_relays[0].ip_port.port = net_htons(33445);
+    random_bytes(rng(), announce.tcp_relays[0].public_key, CRYPTO_PUBLIC_KEY_SIZE);
+    std::vector<uint8_t> data(GCA_ANNOUNCE_MAX_SIZE);
+    const int length = gca_pack_announce(chat_->log, data.data(), data.size(), &announce);
+    ASSERT_GT(length, 0);
+    data.resize(length);
+
+    chat_->connection_state = CS_CONNECTING;
+    connection(bob_).sync_requested = true;
+    receive(bob_, data, GP_SYNC_RESPONSE);
+    EXPECT_EQ(chat_->connection_state, CS_CONNECTED);
+}
+
 // Bob is a member. He lets us in and sends us three others.
 TEST_F(GroupNewPeer, GetsOurInfoOnce)
 {
