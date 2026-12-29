@@ -1720,6 +1720,32 @@ TEST_F(GroupTopic, IsNotReplacedByAnOutdatedOneAfterARestart)
     EXPECT_EQ(topic(0), "new");
 }
 
+TEST_F(GroupTopic, IsNotReplacedByThePreviousOneAfterTheFounderSignedItAgain)
+{
+    set_topic(1, "old");
+    run_until([]() { return false; }, 3000);
+    const GC_TopicInfo old_topic = chat(1).topic_info;
+    std::array<uint8_t, SIGNATURE_SIZE> old_sig;
+    memcpy(old_sig.data(), chat(1).topic_sig, old_sig.size());
+    set_topic(3, "new");
+    run_until([]() { return false; }, 3000);
+    make_observer(3);
+    ASSERT_EQ(topic(2), "new");
+
+    // Member 1 missed the new topic and sends the old one.
+    chat(1).topic_info = old_topic;
+    memcpy(chat(1).topic_sig, old_sig.data(), old_sig.size());
+    const std::vector<uint8_t> flags = {0, kGfTopic};
+    for (const uint32_t i : {0u, 2u}) {
+        EXPECT_TRUE(handle_gc_lossless_helper(toxes_[1]->m->group_handler, &chat(1),
+            get_peer_number_of_enc_pk(&chat(1), chat(i).self_public_key.enc, true), flags.data(),
+            flags.size(), GP_SYNC_REQUEST, nullptr));
+    }
+    run_until([]() { return false; }, 1000);
+    EXPECT_EQ(topic(0), "new");
+    EXPECT_EQ(topic(2), "new");
+}
+
 TEST_F(GroupTopic, IsReplacedIfAFormerModeratorSetIt)
 {
     lock_topic(TOX_GROUP_TOPIC_LOCK_ENABLED);

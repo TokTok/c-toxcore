@@ -4047,7 +4047,11 @@ int gc_set_topic(GC_Chat *chat, const uint8_t *topic, uint16_t length)
         goto ON_ERROR;
     }
 
-    chat->topic_prev_checksum = old_topic_info.checksum;
+    // The founder may only have signed the same topic again.
+    if (chat->topic_info.checksum != old_topic_info.checksum) {
+        chat->topic_prev_checksum = old_topic_info.checksum;
+    }
+
     chat->topic_time_set = mono_time_get(chat->mono_time);
 
     mem_delete(chat->mem, packed_topic);
@@ -4201,7 +4205,10 @@ static int handle_gc_topic(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat,
     const bool skip_callback = chat->topic_info.length == topic_info.length
                                && memcmp(chat->topic_info.topic, topic_info.topic, topic_info.length) == 0;
 
-    chat->topic_prev_checksum = old_checksum;
+    if (topic_info.checksum != old_checksum) {
+        chat->topic_prev_checksum = old_checksum;
+    }
+
     chat->topic_time_set = mono_time_get(chat->mono_time);
     chat->topic_info = topic_info;
     memcpy(chat->topic_sig, signature, SIGNATURE_SIZE);
