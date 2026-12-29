@@ -1158,6 +1158,68 @@ TEST(UnpackGcSavedPeers, DoesNotOverflowSavedPeersArray)
     logger_kill(log);
 }
 
+TEST(UnpackGcSavedPeers, DoesNotTakeAKeyForARelay)
+{
+    Logger *log = logger_new(os_memory());
+
+    // A relay starts with one of these bytes, but a public key can as well.
+    for (const uint8_t first_byte : {TOX_AF_INET, TOX_AF_INET6, TOX_TCP_INET, TOX_TCP_INET6}) {
+        auto src = std::make_unique<GC_Chat>();
+        src->log = log;
+        src->self_public_key.enc[0] = 1;
+
+        for (uint8_t i = 0; i < 2; ++i) {
+            fill_saved_peer(&src->saved_peers[i]);
+            src->saved_peers[i].tcp_relay = Node_format{};
+            src->saved_peers[i].public_key[0] = first_byte;
+            src->saved_peers[i].public_key[1] = i;
+        }
+
+        std::array<uint8_t, 512> data{};
+        uint16_t length = 0;
+        ASSERT_EQ(pack_gc_saved_peers(src.get(), data.data(), data.size(), &length), 2);
+
+        auto dst = std::make_unique<GC_Chat>();
+        dst->log = log;
+        dst->self_public_key = src->self_public_key;
+        EXPECT_EQ(unpack_gc_saved_peers(dst.get(), data.data(), length), 2);
+
+        for (uint8_t i = 0; i < 2; ++i) {
+            EXPECT_TRUE(pk_equal(dst->saved_peers[i].public_key, src->saved_peers[i].public_key));
+            EXPECT_TRUE(ipport_equal(&dst->saved_peers[i].ip_port, &src->saved_peers[i].ip_port));
+            EXPECT_FALSE(ipport_isset(&dst->saved_peers[i].tcp_relay.ip_port));
+        }
+    }
+
+    logger_kill(log);
+}
+
+TEST_F(GroupHandshake, DoesNotConnectToTheMissingRelayOfASavedPeer)
+{
+    int num_tcp_packets = 0;
+    env_.simulation().net().add_observer(
+        [&](const tox::test::Packet &packet) { num_tcp_packets += packet.is_tcp ? 1 : 0; });
+
+    GC_SavedPeerInfo *saved_peer = &chat_->saved_peers[0];
+    saved_peer->ip_port = sender_;
+    random_bytes(rng(), saved_peer->public_key, ENC_PUBLIC_KEY_SIZE);
+
+    std::array<uint8_t, 256> data{};
+    uint16_t length = 0;
+    ASSERT_EQ(pack_gc_saved_peers(chat_, data.data(), data.size(), &length), 1);
+    ASSERT_EQ(unpack_gc_saved_peers(chat_, data.data(), length), 1);
+    ASSERT_EQ(gc_rejoin_group(tox_->m->group_handler, chat_, nullptr, 0), 0);
+
+    for (int i = 0; i < 100 && get_gc_connection(chat_, 1) == nullptr; ++i) {
+        env_.advance_time(1000);
+        tox_iterate(tox_, nullptr);
+    }
+
+    // We still try to connect to the peer itself.
+    EXPECT_NE(get_gc_connection(chat_, 1), nullptr);
+    EXPECT_EQ(num_tcp_packets, 0);
+}
+
 // Peers and topic are the same here, so any sync flag we get is GF_STATE.
 uint16_t state_sync_flags(const GC_Chat *chat, const GC_Connection *gconn, uint32_t sstate_version,
     uint16_t roles_checksum)

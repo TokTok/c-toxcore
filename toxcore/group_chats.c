@@ -450,16 +450,25 @@ int pack_gc_saved_peers(const GC_Chat *chat, uint8_t *data, uint16_t length, uin
             }
         }
 
-        if (ipport_isset(&saved_peer->tcp_relay.ip_port)) {
-            if (packed_len > length) {
-                return -1;
-            }
+        if (packed_len > length) {
+            return -1;
+        }
 
-            packed_tcp_len = pack_nodes(chat->log, data + packed_len, length - packed_len, &saved_peer->tcp_relay, 1);
+        // Always write a relay, because otherwise the public key could be mistaken for one.
+        Node_format tcp_relay = saved_peer->tcp_relay;
 
-            if (packed_tcp_len > 0) {
-                packed_len += packed_tcp_len;
-            }
+        if (!ipport_isset(&tcp_relay.ip_port)) {
+            tcp_relay = (Node_format) {
+                0
+            };
+            tcp_relay.transport = TRANSPORT_TCP;
+            tcp_relay.ip_port.ip.type = IP_TYPE_V4;
+        }
+
+        packed_tcp_len = pack_nodes(chat->log, data + packed_len, length - packed_len, &tcp_relay, 1);
+
+        if (packed_tcp_len > 0) {
+            packed_len += packed_tcp_len;
         }
 
         if (packed_len + ENC_PUBLIC_KEY_SIZE > length) {
@@ -7861,11 +7870,15 @@ static size_t load_gc_peers(GC_Chat *chat, const GC_SavedPeerInfo *addrs, uint16
             continue;
         }
 
-        add_tcp_relay_global(chat->tcp_conn, &addrs[i].tcp_relay.ip_port, addrs[i].tcp_relay.public_key);
+        int add_tcp_result = -1;
 
-        const int add_tcp_result = add_tcp_relay_connection(chat->tcp_conn, gconn->tcp_connection_num,
-                                   &addrs[i].tcp_relay.ip_port,
-                                   addrs[i].tcp_relay.public_key);
+        if (ipport_isset(&addrs[i].tcp_relay.ip_port)) {
+            add_tcp_relay_global(chat->tcp_conn, &addrs[i].tcp_relay.ip_port, addrs[i].tcp_relay.public_key);
+
+            add_tcp_result = add_tcp_relay_connection(chat->tcp_conn, gconn->tcp_connection_num,
+                             &addrs[i].tcp_relay.ip_port,
+                             addrs[i].tcp_relay.public_key);
+        }
 
         if (add_tcp_result == -1 && !ip_port_is_set) {
             gcc_mark_for_deletion(gconn, chat->tcp_conn, GC_EXIT_TYPE_DISCONNECTED, nullptr, 0);
