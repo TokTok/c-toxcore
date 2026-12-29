@@ -8,6 +8,7 @@ NPROC=$(sysctl -n hw.physicalcpu)
 brew update
 
 brew install \
+  googletest \
   libconfig \
   libvpx \
   ninja \
