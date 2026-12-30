@@ -352,6 +352,7 @@ typedef struct GC_Chat {
 
     int32_t     saved_invites[MAX_GC_SAVED_INVITES];
     uint8_t     saved_invites_index;
+    int32_t     inviter;  // friend whose invite we accepted; -1 once they answered
 
     /** A list of recently seen peers in case we disconnect from a private group.
      * Peers are added once they're confirmed, and only if there are vacant

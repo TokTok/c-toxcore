@@ -796,7 +796,7 @@ protected:
         sim_.run_until(
             [&]() {
                 for (Client *client : {&dht_, &alice_, &bob_}) {
-                    if (client->tox != nullptr) {
+                    if (client->tox != nullptr && client != asleep_) {
                         tox_iterate(client->tox.get(), client);
                     }
                 }
@@ -840,6 +840,7 @@ protected:
     Client alice_;
     Client bob_;
     bool drop_group_packets_ = false;
+    const Client *asleep_ = nullptr;
 };
 
 TEST_F(GroupJoinRetry, StaysInAGroupWhereNobodyWasOnline)
@@ -878,6 +879,31 @@ TEST_F(GroupJoinRetry, ConnectsToTheInviterLater)
 
     drop_group_packets_ = false;
     EXPECT_TRUE(run_until([this]() { return bob_.joined > 0; }));
+}
+
+TEST_F(GroupJoinRetry, ConnectsToAnInviterWhoAnswersLate)
+{
+    invite_bob(new_group(TOX_GROUP_PRIVACY_STATE_PRIVATE));
+    asleep_ = &alice_;
+    accept_invite("");
+    run_for((GC_UNCONFIRMED_PEER_TIMEOUT + 5) * 1000);
+
+    asleep_ = nullptr;
+    EXPECT_TRUE(run_until([this]() { return bob_.joined > 0; }));
+}
+
+TEST_F(GroupJoinRetry, IgnoresAnswersFromFriendsWhoDidNotInviteUs)
+{
+    befriend(bob_, dht_);
+    invite_bob(new_group(TOX_GROUP_PRIVACY_STATE_PRIVATE));
+    asleep_ = &alice_;
+    accept_invite("");
+    run_for((GC_UNCONFIRMED_PEER_TIMEOUT + 5) * 1000);
+
+    const GC_Session *c = bob_.tox->m->group_handler;
+    std::vector<uint8_t> answer(TOX_GROUP_CHAT_ID_SIZE + ENC_PUBLIC_KEY_SIZE, 1);
+    ASSERT_TRUE(tox_group_get_chat_id(bob_.tox.get(), 0, answer.data(), nullptr));
+    EXPECT_EQ(handle_gc_invite_confirmed_packet(c, 1, answer.data(), answer.size()), -3);
 }
 
 TEST_F(GroupJoinRetry, AcceptsAnInviteAgainAfterAWrongPassword)

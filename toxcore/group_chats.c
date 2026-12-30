@@ -7796,6 +7796,7 @@ static int create_new_group(const Memory *_Nonnull mem, GC_Session *_Nonnull c, 
     chat->mono_time = m->mono_time;
     chat->last_ping_interval = tm;
     chat->friend_connection_id = -1;
+    chat->inviter = -1;
 
     if (!create_new_chat_ext_keypair(chat)) {
         LOGGER_ERROR(chat->log, "Failed to create extended keypair");
@@ -7940,6 +7941,7 @@ int gc_group_load(GC_Session *c, Bin_Unpack *bu)
     chat->rng = m->rng;
     chat->last_ping_interval = tm;
     chat->friend_connection_id = -1;
+    chat->inviter = -1;
 
     // Initialise these first, because we may need to log/dealloc things on cleanup.
     chat->moderation.log = m->log;
@@ -8374,6 +8376,41 @@ static bool copy_friend_ip_port_to_gconn(const Messenger *m, int friend_number, 
     return true;
 }
 
+static bool setup_invite_confirmed_connection(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat,
+        GC_Connection *_Nonnull gconn, int friend_number, const uint8_t *_Nonnull data, uint16_t length)
+{
+    Node_format tcp_relays[GCC_MAX_TCP_SHARED_RELAYS];
+    const int num_nodes = unpack_nodes(tcp_relays, GCC_MAX_TCP_SHARED_RELAYS,
+                                       nullptr, data + ENC_PUBLIC_KEY_SIZE + CHAT_ID_SIZE,
+                                       length - GC_JOIN_DATA_LENGTH, true);
+
+    bool has_ip_port = gcc_ip_port_is_set(gconn);
+    if (!has_ip_port) {
+        has_ip_port = copy_friend_ip_port_to_gconn(c->messenger, friend_number, gconn);
+    }
+    gconn->friend_number = friend_number;
+
+    uint32_t tcp_relays_added = 0;
+
+    if (num_nodes > 0) {
+        tcp_relays_added = add_gc_tcp_relays(chat, gconn, tcp_relays, num_nodes);
+    } else {
+        LOGGER_WARNING(chat->log, "Invite confirm packet did not contain any TCP relays");
+    }
+
+    if (tcp_relays_added == 0 && !has_ip_port) {
+        LOGGER_ERROR(chat->log, "Got invalid connection info from peer");
+        return false;
+    }
+
+    // If this doesn't work, we try again later.
+    add_gc_saved_peers(chat, gconn);
+
+    gconn->pending_handshake_type = HS_INVITE_REQUEST;
+
+    return true;
+}
+
 int handle_gc_invite_confirmed_packet(const GC_Session *c, int friend_number, const uint8_t *data, uint16_t length)
 {
     if (length < GC_JOIN_DATA_LENGTH) {
@@ -8398,40 +8435,38 @@ int handle_gc_invite_confirmed_packet(const GC_Session *c, int friend_number, co
 
     const int peer_number = get_peer_number_of_enc_pk(chat, invite_chat_pk, false);
 
+    if (peer_number == -1 && chat->inviter == friend_number) {
+        chat->inviter = -1;
+
+        // They timed out before they answered.
+        const int added = peer_add(chat, nullptr, invite_chat_pk);
+        GC_Connection *gconn = get_gc_connection(chat, added);
+
+        if (gconn == nullptr) {
+            return -3;
+        }
+
+        if (!setup_invite_confirmed_connection(c, chat, gconn, friend_number, data, length)) {
+            peer_delete(c, chat, added, nullptr);
+            return -5;
+        }
+
+        return 0;
+    }
+
+    if (chat->inviter == friend_number) {
+        chat->inviter = -1;
+    }
+
     GC_Connection *gconn = get_gc_connection(chat, peer_number);
 
     if (gconn == nullptr) {
         return -3;
     }
 
-    Node_format tcp_relays[GCC_MAX_TCP_SHARED_RELAYS];
-    const int num_nodes = unpack_nodes(tcp_relays, GCC_MAX_TCP_SHARED_RELAYS,
-                                       nullptr, data + ENC_PUBLIC_KEY_SIZE + CHAT_ID_SIZE,
-                                       length - GC_JOIN_DATA_LENGTH, true);
-
-    bool has_ip_port = gcc_ip_port_is_set(gconn);
-    if (!has_ip_port) {
-        has_ip_port = copy_friend_ip_port_to_gconn(c->messenger, friend_number, gconn);
-    }
-    gconn->friend_number = friend_number;
-
-    uint32_t tcp_relays_added = 0;
-
-    if (num_nodes > 0) {
-        tcp_relays_added = add_gc_tcp_relays(chat, gconn, tcp_relays, num_nodes);
-    } else {
-        LOGGER_WARNING(chat->log, "Invite confirm packet did not contain any TCP relays");
-    }
-
-    if (tcp_relays_added == 0 && !has_ip_port) {
-        LOGGER_ERROR(chat->log, "Got invalid connection info from peer");
+    if (!setup_invite_confirmed_connection(c, chat, gconn, friend_number, data, length)) {
         return -5;
     }
-
-    // If this doesn't work, we try again later.
-    add_gc_saved_peers(chat, gconn);
-
-    gconn->pending_handshake_type = HS_INVITE_REQUEST;
 
     return 0;
 }
@@ -8540,6 +8575,7 @@ static bool add_inviter(GC_Chat *_Nonnull chat, int32_t friend_number, const uin
 
     // Remember the friend so do_handshakes can get their IP address before they answer.
     gconn->friend_number = friend_number;
+    chat->inviter = friend_number;
     chat->join_type = HJ_PRIVATE;
 
     return true;
