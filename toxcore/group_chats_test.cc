@@ -835,11 +835,11 @@ protected:
     }
 
     static constexpr uint8_t kName[] = {'t', 'e', 's', 't'};
+    bool drop_group_packets_ = false;
     tox::test::Simulation sim_{1};
     Client dht_;
     Client alice_;
     Client bob_;
-    bool drop_group_packets_ = false;
     const Client *asleep_ = nullptr;
 };
 
