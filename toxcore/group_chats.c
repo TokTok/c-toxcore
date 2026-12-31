@@ -7324,9 +7324,14 @@ static void add_gc_peer_timeout_list(GC_Chat *_Nonnull chat, const GC_Connection
 
 static void do_peer_delete(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat, void *_Nullable userdata)
 {
-    for (uint32_t i = 1; i < chat->numpeers; ++i) {
-        GC_Connection *gconn = get_gc_connection(chat, i);
-        assert(gconn != nullptr);
+    for (uint32_t i = chat->numpeers; i > 1; --i) {
+        const uint32_t peer_num = i - 1;
+        GC_Connection *gconn = get_gc_connection(chat, peer_num);
+
+        if (gconn == nullptr) {
+            LOGGER_ERROR(chat->log, "Invalid peer number %u", peer_num);
+            continue;
+        }
 
         if (!gconn->pending_delete) {
             continue;
@@ -7343,12 +7348,8 @@ static void do_peer_delete(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat,
             add_gc_peer_timeout_list(chat, gconn);
         }
 
-        if (!peer_delete(c, chat, i, userdata)) {
-            LOGGER_ERROR(chat->log, "Failed to delete peer %u", i);
-        }
-
-        if (i >= chat->numpeers) {
-            break;
+        if (!peer_delete(c, chat, peer_num, userdata)) {
+            LOGGER_ERROR(chat->log, "Failed to delete peer %u", peer_num);
         }
     }
 }
