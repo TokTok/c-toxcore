@@ -7343,12 +7343,10 @@ static void do_peer_delete(const GC_Session *_Nonnull c, GC_Chat *_Nonnull chat,
             add_gc_peer_timeout_list(chat, gconn);
         }
 
-        if (!peer_delete(c, chat, i, userdata)) {
+        if (peer_delete(c, chat, i, userdata)) {
+            --i;
+        } else {
             LOGGER_ERROR(chat->log, "Failed to delete peer %u", i);
-        }
-
-        if (i >= chat->numpeers) {
-            break;
         }
     }
 }

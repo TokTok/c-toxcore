@@ -916,6 +916,19 @@ TEST_F(GroupNewPeer, ExchangesPeerInfoWhenAnotherPeerSendsIt)
     EXPECT_EQ(count_sent(alice_, GP_PEER_INFO_RESPONSE, nullptr), 1);
 }
 
+TEST_F(GroupNewPeer, DeletesAllPendingPeersInOneIteration)
+{
+    ASSERT_EQ(chat_->numpeers, 3u);
+    connection(alice_).pending_delete = true;
+    connection(bob_).pending_delete = true;
+
+    // First iteration arms delete_this_iteration on both peers.
+    tox_iterate(tox_, nullptr);
+    // Second iteration must delete both peers without skipping the swapped-in peer.
+    tox_iterate(tox_, nullptr);
+    EXPECT_EQ(chat_->numpeers, 1u);
+}
+
 class GroupSyncFlood : public GroupHandshake {
 protected:
     void SetUp() override
