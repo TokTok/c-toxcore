@@ -1,7 +1,19 @@
 #include <gtest/gtest.h>
 
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif /* _WIN32 */
+
 #include <chrono>
+#include <memory>
 #include <thread>
+#include <vector>
 
 #include "TCP_client.h"
 #include "crypto_core.h"
@@ -133,5 +145,54 @@ TEST(TCPServer, SurvivesSameKeyReconnectWithPendingData)
     mono_time_free(mem, mono_time);
     tox_kill(tox);
 }
+
+#ifndef _WIN32
+// If the relay has no file descriptors left, clients wait until their queue is full.
+TEST(TCPServer, AcceptsClientsAgainAfterItRanOutOfFileDescriptors)
+{
+    std::unique_ptr<Tox_Options, decltype(&tox_options_free)> opts(
+        tox_options_new(nullptr), tox_options_free);
+    tox_options_set_udp_enabled(opts.get(), false);
+    tox_options_set_local_discovery_enabled(opts.get(), false);
+    tox_options_set_tcp_port(opts.get(), kRelayPort);
+    std::unique_ptr<Tox, decltype(&tox_kill)> tox(tox_new(opts.get(), nullptr), tox_kill);
+    ASSERT_NE(tox, nullptr);
+
+    sockaddr_in relay{};
+    relay.sin_family = AF_INET;
+    relay.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    relay.sin_port = htons(kRelayPort);
+    const auto new_client = [&relay]() {
+        const int sock = socket(AF_INET, SOCK_STREAM, 0);
+        fcntl(sock, F_SETFL, O_NONBLOCK);
+        connect(sock, reinterpret_cast<const sockaddr *>(&relay), sizeof(relay));
+        return sock;
+    };
+
+    // The queue has 256 places.
+    std::vector<int> clients;
+    for (int i = 0; i < 300; ++i) {
+        clients.push_back(new_client());
+    }
+    rlimit limit;
+    ASSERT_EQ(getrlimit(RLIMIT_NOFILE, &limit), 0);
+    const rlimit none = {0, limit.rlim_max};
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &none), 0);
+    tox_iterate(tox.get(), nullptr);
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &limit), 0);
+    for (const int client : clients) {
+        close(client);
+    }
+
+    const int client = new_client();
+    pollfd connected = {client, POLLOUT, 0};
+    for (int i = 0; i < 500 && poll(&connected, 1, 0) == 0; ++i) {
+        tox_iterate(tox.get(), nullptr);
+        sleep_ms(10);
+    }
+    EXPECT_EQ(connected.revents, POLLOUT);
+    close(client);
+}
+#endif /* _WIN32 */
 
 }  // namespace
