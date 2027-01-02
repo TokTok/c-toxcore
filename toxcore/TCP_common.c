@@ -178,16 +178,15 @@ int write_packet_tcp_secure_connection(const Logger *logger, TCP_Connection *con
             len = 0;
         }
 
-        increment_nonce(con->sent_nonce);
-
-        if ((unsigned int)len == packet_size) {
+        if ((unsigned int)len == packet_size || add_priority(con, packet, packet_size, len)) {
+            increment_nonce(con->sent_nonce);
             return 1;
         }
 
-        return add_priority(con, packet, packet_size, len) ? 1 : 0;
+        // No memory to queue the rest. Use last_packet, which is always empty before a send.
+    } else {
+        len = net_send(con->ns, logger, con->sock, packet, packet_size, &con->ip_port, con->net_profile);
     }
-
-    len = net_send(con->ns, logger, con->sock, packet, packet_size, &con->ip_port, con->net_profile);
 
     if (len <= 0) {
         return 0;
