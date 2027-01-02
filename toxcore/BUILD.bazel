@@ -950,6 +950,7 @@ cc_test(
     srcs = ["TCP_server_test.cc"],
     deps = [
         ":TCP_client",
+        ":TCP_server",
         ":crypto_core",
         ":logger",
         ":mono_time",

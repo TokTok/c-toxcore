@@ -1,9 +1,14 @@
 #include <gtest/gtest.h>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#endif
+
 #include <chrono>
 #include <thread>
 
 #include "TCP_client.h"
+#include "TCP_server.h"
 #include "crypto_core.h"
 #include "logger.h"
 #include "mono_time.h"
@@ -133,5 +138,44 @@ TEST(TCPServer, SurvivesSameKeyReconnectWithPendingData)
     mono_time_free(mem, mono_time);
     tox_kill(tox);
 }
+
+#ifndef _WIN32
+int count_open_fds()
+{
+    int count = 0;
+    for (int fd = 0; fd < 1024; ++fd) {
+        if (fcntl(fd, F_GETFD) != -1) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+// Callers retry with another port, so a failed start must not use up descriptors.
+TEST(TCPServer, FailedStartClosesItsDescriptors)
+{
+    const Random *rng = os_random();
+    const Network *ns = os_network();
+    const Memory *mem = os_memory();
+    Logger *logger = logger_new(mem);
+    ASSERT_NE(logger, nullptr);
+
+    uint8_t pk[CRYPTO_PUBLIC_KEY_SIZE];
+    uint8_t sk[CRYPTO_SECRET_KEY_SIZE];
+    crypto_new_keypair(rng, pk, sk);
+
+    const uint16_t port = kRelayPort + 1;
+    TCP_Server *running
+        = new_tcp_server(logger, mem, rng, ns, false, 1, &port, sk, nullptr, nullptr);
+    ASSERT_NE(running, nullptr);
+
+    const int before = count_open_fds();
+    EXPECT_EQ(new_tcp_server(logger, mem, rng, ns, false, 1, &port, sk, nullptr, nullptr), nullptr);
+    EXPECT_EQ(count_open_fds(), before);
+
+    kill_tcp_server(running);
+    logger_kill(logger);
+}
+#endif
 
 }  // namespace

@@ -1027,6 +1027,7 @@ TCP_Server *new_tcp_server(const Logger *logger, const Memory *mem, const Random
         ev.data.u64 = net_socket_to_native(sock) | ((uint64_t)TCP_SOCKET_LISTENING << 32);
 
         if (epoll_ctl(temp->efd, EPOLL_CTL_ADD, net_socket_to_native(sock), &ev) == -1) {
+            kill_sock(ns, sock);
             continue;
         }
 
@@ -1037,6 +1038,9 @@ TCP_Server *new_tcp_server(const Logger *logger, const Memory *mem, const Random
     }
 
     if (temp->num_listening_socks == 0) {
+#ifdef TCP_SERVER_USE_EPOLL
+        close(temp->efd);
+#endif /* TCP_SERVER_USE_EPOLL */
         netprof_kill(mem, temp->net_profile);
         mem_delete(mem, temp->socks_listening);
         mem_delete(mem, temp);
