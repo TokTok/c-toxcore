@@ -205,7 +205,9 @@ void TestBootstrap(Fuzz_Data &input)
         Tox_Err_Events_Iterate error_iterate;
         Tox_Events *events = tox_events_iterate(tox, iterate_opts.get(), &error_iterate);
         assert(tox_events_equal(&null_node->system, events, events));
-        tox_dispatch_invoke(dispatch, events, tox);
+        if (events != nullptr) {
+            tox_dispatch_invoke(dispatch, events, tox);
+        }
         tox_events_free(events);
 
         env.advance_time(200);
