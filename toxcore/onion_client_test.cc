@@ -50,7 +50,8 @@ public:
         const Net_Crypto_DHT nc_dht = {&DHTWrapper::funcs, dht_wrapper_.get_dht()};
         net_crypto_.reset(new_net_crypto(dht_wrapper_.logger(), &dht_wrapper_.node().c_memory,
             &dht_wrapper_.node().c_random, &dht_wrapper_.node().c_network, dht_wrapper_.mono_time(),
-            dht_wrapper_.networking(), &nc_dht, &proxy_info, net_profile_.get()));
+            dht_wrapper_.networking(), &nc_dht, &proxy_info, net_profile_.get(),
+            CRYPTO_HANDSHAKE_MODE_NOISE_BOTH));
 
         // Setup Onion Client
         onion_client_.reset(new_onion_client(dht_wrapper_.logger(), &dht_wrapper_.node().c_memory,
