@@ -1064,6 +1064,7 @@ cc_test(
         ":logger",
         ":os_memory",
         ":os_random",
+        "//c-toxcore/testing/support",
         "@com_google_googletest//:gtest",
         "@com_google_googletest//:gtest_main",
     ],

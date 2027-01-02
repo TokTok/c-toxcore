@@ -3,7 +3,11 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <cstdint>
+#include <vector>
 
+#include "../testing/support/doubles/fake_memory.hh"
+#include "crypto_core.h"
 #include "logger.h"
 #include "os_memory.h"
 #include "os_random.h"
@@ -158,5 +162,76 @@ TEST(TCP_common, PriorityQueueIsBoundedUntilDrained)
     wipe_priority_list(con.mem, con.priority_queue_start);
     logger_kill(logger);
 }
+
+// A socket which takes only part of the first packet. After that, allocations fail.
+struct FullSocket {
+    std::size_t first_write;
+    bool first = true;
+    bool out_of_memory = false;
+    std::vector<std::uint8_t> bytes = {};
+};
+
+// Sends 2 priority packets. There is no memory to queue what's left of the first one.
+void send_without_queue_memory(std::size_t first_write, int first_result)
+{
+    FullSocket sock{first_write};
+    Network_Funcs funcs{};
+    funcs.send = [](void *obj, Socket, const std::uint8_t *buf, std::size_t len) {
+        auto &s = *static_cast<FullSocket *>(obj);
+        const std::size_t sent = s.first ? s.first_write : len;
+        s.out_of_memory = s.first;
+        s.first = false;
+        s.bytes.insert(s.bytes.end(), buf, buf + sent);
+        return static_cast<int>(sent);
+    };
+    const Network ns = {&funcs, &sock};
+
+    tox::test::FakeMemory fake_memory;
+    fake_memory.set_failure_injector([&sock](std::size_t) { return sock.out_of_memory; });
+    const Memory mem = fake_memory.c_memory();
+
+    Logger *logger = logger_new(os_memory());
+    ASSERT_NE(logger, nullptr);
+
+    TCP_Connection con{};
+    con.mem = &mem;
+    con.rng = os_random();
+    con.ns = &ns;
+
+    const std::vector<std::uint8_t> first = {1, 2, 3};
+    const std::vector<std::uint8_t> second = {4, 5, 6};
+    EXPECT_EQ(write_packet_tcp_secure_connection(logger, &con, first.data(), first.size(), true),
+        first_result);
+    sock.out_of_memory = false;
+    EXPECT_EQ(
+        write_packet_tcp_secure_connection(logger, &con, second.data(), second.size(), true), 1);
+    logger_kill(logger);
+
+    // The peer can read everything that was reported as sent.
+    std::vector<std::vector<std::uint8_t>> expected = {second};
+    if (first_result == 1) {
+        expected.insert(expected.begin(), first);
+    }
+
+    std::uint8_t nonce[CRYPTO_NONCE_SIZE] = {0};
+    std::size_t pos = 0;
+    for (const auto &packet : expected) {
+        const std::size_t encrypted_size = packet.size() + CRYPTO_MAC_SIZE;
+        pos += sizeof(std::uint16_t);
+        ASSERT_LE(pos + encrypted_size, sock.bytes.size());
+        std::vector<std::uint8_t> plain(packet.size());
+        ASSERT_EQ(decrypt_data_symmetric(os_memory(), con.shared_key, nonce,
+                      sock.bytes.data() + pos, encrypted_size, plain.data()),
+            static_cast<int>(packet.size()));
+        EXPECT_EQ(plain, packet);
+        increment_nonce(nonce);
+        pos += encrypted_size;
+    }
+    EXPECT_EQ(pos, sock.bytes.size());
+}
+
+TEST(TCP_common, KeepsPartOfPriorityPacketWithoutQueueMemory) { send_without_queue_memory(1, 1); }
+
+TEST(TCP_common, DroppedPriorityPacketDoesNotUseUpNonce) { send_without_queue_memory(0, 0); }
 
 }
