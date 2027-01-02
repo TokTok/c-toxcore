@@ -448,6 +448,45 @@ TEST_F(VideoTest, LcfdAndSpecialPackets)
     vc_kill(vc);
 }
 
+TEST_F(VideoTest, LcfdIsTheTimeBetweenSentFrames)
+{
+    VideoTestData data;
+    VCSession *vc = vc_new(mem, log, mono_time, 123, VideoTestData::receive_frame, &data);
+    ASSERT_NE(vc, nullptr);
+
+    RtpMock rtp_mock;
+    rtp_mock.auto_forward = false;
+    RTPSession *video_rtp = rtp_new(log, RTP_TYPE_VIDEO, mono_time, RtpMock::send_packet, &rtp_mock,
+        nullptr, nullptr, nullptr, vc, RtpMock::video_cb);
+
+    // Send two frames 30ms apart.
+    std::vector<std::uint8_t> dummy_frame(10, 0);
+    for (int i = 0; i < 2; ++i) {
+        tm.t += 30;
+        mono_time_update(mono_time);
+        rtp_send_data(log, video_rtp, dummy_frame.data(),
+            static_cast<std::uint32_t>(dummy_frame.size()), true);
+    }
+
+    // Deliver both at once. We handle many packets in one tox_iterate.
+    tm.t += 10;
+    mono_time_update(mono_time);
+    for (const auto &packet : rtp_mock.captured_packets) {
+        rtp_receive_packet(video_rtp, packet.data(), static_cast<std::uint16_t>(packet.size()));
+    }
+
+    EXPECT_EQ(vc_get_lcfd(vc), 30u);
+
+    // Each iteration decodes one of them.
+    vc_iterate(vc);
+    EXPECT_TRUE(vc_has_frame(vc));
+    vc_iterate(vc);
+    EXPECT_FALSE(vc_has_frame(vc));
+
+    rtp_kill(log, video_rtp);
+    vc_kill(vc);
+}
+
 TEST_F(VideoTest, MultiReconfigureEncode)
 {
     VideoTestData data;

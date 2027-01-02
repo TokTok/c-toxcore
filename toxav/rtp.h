@@ -66,6 +66,7 @@ const uint8_t *_Nonnull rtp_message_data(const RTPMessage *_Nonnull msg);
 uint32_t rtp_message_len(const RTPMessage *_Nonnull msg);
 uint8_t rtp_message_pt(const RTPMessage *_Nonnull msg);
 uint16_t rtp_message_sequnum(const RTPMessage *_Nonnull msg);
+uint32_t rtp_message_timestamp(const RTPMessage *_Nonnull msg);
 uint64_t rtp_message_flags(const RTPMessage *_Nonnull msg);
 uint32_t rtp_message_data_length_full(const RTPMessage *_Nonnull msg);
 
